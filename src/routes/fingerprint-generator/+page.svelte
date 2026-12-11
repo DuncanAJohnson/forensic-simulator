@@ -1,24 +1,37 @@
 <script lang="ts">
   import TopBar from "#lib/components/TopBar.svelte";
-  import { downloadClassic, drawClassic } from "#lib/fingerprints/image.ts";
+  import {
+    defaultCloseUpCenter,
+    downloadPrint,
+    drawPrint,
+    MAGNIFIED_SIZE,
+    regionFor,
+    type ImageStyle,
+  } from "#lib/fingerprints/image.ts";
   import { makePrint } from "#lib/fingerprints/makePrint.ts";
   import { SUBTYPE_NAMES } from "#lib/fingerprints/names.ts";
   import { newSeed } from "#lib/fingerprints/random.ts";
-  import type { PatternSubtype, Print } from "#lib/fingerprints/types.ts";
+  import { wholePrint } from "#lib/fingerprints/render.ts";
+  import type { PatternSubtype, Point, Print } from "#lib/fingerprints/types.ts";
 
   const description =
     "Make realistic fingerprint images of any pattern type, with answer keys, for your own forensic science worksheets.";
 
   /** The patterns a teacher can choose from so far. */
   const SUBTYPES: PatternSubtype[] = ["left-loop", "right-loop"];
-  const PREVIEW_SCALE = 1.5;
+  const PREVIEW_SCALE: Record<ImageStyle, number> = { classic: 1.5, magnified: 4 };
+  const LOCATOR_SCALE = 0.5;
 
   let subtype = $state<PatternSubtype>("left-loop");
   let seed = $state(0);
+  let style = $state<ImageStyle>("classic");
+  let answers = $state(false);
+  let closeUp = $state<Point>({ x: 0, y: 0 });
   let print = $state.raw<Print | null>(null);
   let busy = $state(false);
   let failed = $state(false);
   let canvas = $state<HTMLCanvasElement>();
+  let locator = $state<HTMLCanvasElement>();
 
   // The page is built ahead of time, so the first seed is picked once it opens
   // in the browser, not baked into the page.
@@ -39,6 +52,7 @@
       .then((made) => {
         if (request !== latest) return;
         print = made;
+        closeUp = defaultCloseUpCenter(made);
       })
       .catch(() => {
         if (request === latest) failed = true;
@@ -48,14 +62,43 @@
       });
   });
 
+  const region = $derived(print ? regionFor(print, style, closeUp) : null);
+
   $effect(() => {
-    if (canvas && print) drawClassic(canvas, print, PREVIEW_SCALE);
+    if (canvas && print && region) drawPrint(canvas, print, { region, scale: PREVIEW_SCALE[style], answers });
   });
 
-  function download() {
-    if (!print) return;
-    downloadClassic(print, `fingerprint-${print.settings.subtype}-${print.seed}.png`);
+  // The small map of the whole print, showing which part the close-up shows.
+  $effect(() => {
+    if (!locator || !print || !region || style !== "magnified") return;
+    drawPrint(locator, print, { region: wholePrint(print), scale: LOCATOR_SCALE });
+    const ctx = locator.getContext("2d")!;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#d62828";
+    ctx.strokeRect(
+      region.left * LOCATOR_SCALE,
+      region.top * LOCATOR_SCALE,
+      region.width * LOCATOR_SCALE,
+      region.height * LOCATOR_SCALE,
+    );
+  });
+
+  function moveCloseUp(event: MouseEvent) {
+    if (!print || !locator) return;
+    const box = locator.getBoundingClientRect();
+    closeUp = {
+      x: ((event.clientX - box.left) / box.width) * print.width,
+      y: ((event.clientY - box.top) / box.height) * print.height,
+    };
   }
+
+  function download(withAnswers: boolean) {
+    if (print && region) downloadPrint(print, style, region, withAnswers);
+  }
+
+  const sizeNote = $derived(
+    style === "classic" ? "1280 × 1600 pixels" : "1200 × 1200 pixels",
+  );
 </script>
 
 <svelte:head>
@@ -90,15 +133,67 @@
         <p class="note">Whorls and arches are coming soon.</p>
       </fieldset>
 
+      <fieldset>
+        <legend>Image</legend>
+        <label class="choice">
+          <input type="radio" name="style" value="classic" bind:group={style} />
+          <span>Classic <small>the whole fingertip</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="style" value="magnified" bind:group={style} />
+          <span>Magnified <small>a close-up for minutiae</small></span>
+        </label>
+      </fieldset>
+
+      {#if style === "magnified" && print}
+        <fieldset>
+          <legend>Close-up area</legend>
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          <canvas class="locator" bind:this={locator} onclick={moveCloseUp}>
+            The whole print, with the close-up area outlined
+          </canvas>
+          <p class="note">Click the print to move the close-up, or use the sliders.</p>
+          <label class="slider">
+            <span>Across</span>
+            <input
+              type="range"
+              min={MAGNIFIED_SIZE / 2}
+              max={print.width - MAGNIFIED_SIZE / 2}
+              bind:value={closeUp.x}
+            />
+          </label>
+          <label class="slider">
+            <span>Down</span>
+            <input
+              type="range"
+              min={MAGNIFIED_SIZE / 2}
+              max={print.height - MAGNIFIED_SIZE / 2}
+              bind:value={closeUp.y}
+            />
+          </label>
+        </fieldset>
+      {/if}
+
+      <label class="toggle">
+        <input type="checkbox" bind:checked={answers} />
+        <span>Show the answer key</span>
+      </label>
+
       <div class="actions">
         <button class="secondary-button bench-button" onclick={() => (seed = newSeed())} disabled={busy}>
           NEW PRINT
         </button>
-        <button class="primary-button" onclick={download} disabled={busy || !print}>
+        <button class="primary-button" onclick={() => download(false)} disabled={busy || !print}>
           DOWNLOAD IMAGE <b>↓</b>
         </button>
+        <button class="secondary-button bench-button" onclick={() => download(true)} disabled={busy || !print}>
+          DOWNLOAD ANSWER KEY ↓
+        </button>
       </div>
-      <p class="note">PNG, 1280 × 1600 pixels, sharp enough to print a full page.</p>
+      <p class="note">
+        PNG, {sizeNote}, sharp enough to print a full page. The answer key marks the cores, deltas,
+        ridge count and every minutia.
+      </p>
     </section>
 
     <section class="specimen" aria-label="Print preview">
@@ -108,7 +203,7 @@
         {#if seed}<span class="seed">No. {seed}</span>{/if}
       </div>
       <div class="plate" aria-busy={busy}>
-        <canvas bind:this={canvas} class:faded={busy}>
+        <canvas bind:this={canvas} class:faded={busy} class:square={style === "magnified"}>
           A generated fingerprint: {SUBTYPE_NAMES[subtype].toLowerCase()}
         </canvas>
         {#if busy}
@@ -217,6 +312,52 @@
     box-shadow: inset 3px 0 0 var(--acid);
   }
 
+  .choice small {
+    display: block;
+    color: #5d6b60;
+    font: 400 13px var(--serif);
+    letter-spacing: 0;
+  }
+
+  .locator {
+    display: block;
+    width: 160px;
+    height: auto;
+    margin: 0 auto;
+    border: 1px solid #d5d9d1;
+    cursor: crosshair;
+  }
+
+  .slider {
+    display: grid;
+    grid-template-columns: 56px 1fr;
+    align-items: center;
+    margin-top: 8px;
+    font: 600 10px var(--mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .slider input {
+    accent-color: var(--ink);
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+    font: 600 17px var(--display);
+    letter-spacing: 0.02em;
+    cursor: pointer;
+  }
+
+  .toggle input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--ink);
+  }
+
   .choice input {
     accent-color: var(--ink);
   }
@@ -276,15 +417,18 @@
     padding: 24px;
   }
 
-  canvas {
+  .plate canvas {
     display: block;
     width: min(100%, 420px);
     height: auto;
-    aspect-ratio: 4 / 5;
     transition: opacity 0.2s ease;
   }
 
-  canvas.faded {
+  .plate canvas.square {
+    width: min(100%, 520px);
+  }
+
+  .plate canvas.faded {
     opacity: 0.35;
   }
 
