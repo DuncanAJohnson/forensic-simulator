@@ -1,14 +1,18 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import TopBar from "#lib/components/TopBar.svelte";
   import type { Activity } from "#lib/fingerprint-lab/activity.ts";
+  import { checkClassify, deltaName, type ClassifyResult, type MarkMode } from "#lib/fingerprint-lab/classify.ts";
   import {
-    checkClassify,
-    deltaName,
-    type ClassifyAnswer,
-    type ClassifyResult,
-    type MarkMode,
-  } from "#lib/fingerprint-lab/classify.ts";
+    loadAttempt,
+    NAME_KEY,
+    recordCheck,
+    saveAttempt,
+    startAttempt,
+    type Attempt,
+  } from "#lib/fingerprint-lab/attempt.ts";
   import { decodeActivity } from "#lib/fingerprint-lab/link.ts";
+  import PracticeReport from "#lib/fingerprint-lab/PracticeReport.svelte";
   import MarkingPlate from "#lib/fingerprint-lab/MarkingPlate.svelte";
   import "#lib/fingerprints/bench.css";
   import { makePrint } from "#lib/fingerprints/makePrint.ts";
@@ -21,23 +25,28 @@
 
   /** Where the page is: reading the link, a broken link, or an activity to work on. */
   let activity = $state.raw<Activity | null | "loading">("loading");
-  let answers = $state<ClassifyAnswer[]>([]);
+  /** The link's code, which names this activity's saved attempt. */
+  let code = "";
+  let attempt = $state<Attempt | null>(null);
+  let name = $state("");
+  let view = $state<"work" | "report">("work");
   let results = $state<(ClassifyResult | null)[]>([]);
-  let solved = $state<boolean[]>([]);
   let current = $state(0);
   let mode = $state<MarkMode>("core");
   let prints = $state<(Print | null)[]>([]);
 
   function open() {
-    const opened = decodeActivity(window.location.hash.slice(1));
+    code = window.location.hash.slice(1);
+    const opened = decodeActivity(code);
     activity = opened;
     if (!opened) return;
     const count = opened.questions.length;
-    answers = Array.from({ length: count }, () => ({ subtype: null, cores: [], deltas: [] }));
+    attempt = loadAttempt(localStorage, code, count);
+    name = attempt?.name ?? localStorage.getItem(NAME_KEY) ?? "";
     results = Array(count).fill(null);
-    solved = Array(count).fill(false);
     prints = Array(count).fill(null);
-    current = 0;
+    current = attempt ? Math.max(0, attempt.work.findIndex((w) => !w.solved)) : 0;
+    view = "work";
     // Draw the prints one after another, in order, in the background.
     opened.questions.forEach((question, i) =>
       makePrint(question.print.settings, question.print.seed).then((print) => {
@@ -46,30 +55,52 @@
     );
   }
 
+  // Open the link once the page is in the browser. `untrack` stops this from
+  // re-running (and starting over) every time the state that open() reads changes.
   $effect(() => {
-    open();
+    untrack(open);
     window.addEventListener("hashchange", open);
     return () => window.removeEventListener("hashchange", open);
   });
 
-  const answer = $derived(answers[current]);
+  // Keep the attempt on this device after every change, so a reload loses nothing.
+  $effect(() => {
+    if (attempt) saveAttempt(localStorage, code, $state.snapshot(attempt));
+  });
+
+  function start(event: SubmitEvent) {
+    event.preventDefault();
+    if (!activity || activity === "loading" || !name.trim()) return;
+    try {
+      localStorage.setItem(NAME_KEY, name.trim());
+    } catch {
+      // The name just won't be filled in next time.
+    }
+    attempt = startAttempt(name.trim(), activity.questions.length);
+  }
+
+  const answer = $derived(attempt?.answers[current]);
   const result = $derived(results[current]);
   const print = $derived(prints[current]);
   const questionCount = $derived(activity && activity !== "loading" ? activity.questions.length : 0);
+  const solved = (i: number) => attempt?.work[i].solved ?? false;
+  const allSolved = $derived(!!attempt && attempt.work.every((w) => w.solved));
 
   /** Any change to the answer clears the last check, ready to check again. */
   const edited = () => (results[current] = null);
 
   function check() {
-    if (!print) return;
-    const checked = checkClassify(print.answerKey, $state.snapshot(answer));
+    if (!print || !attempt || !answer) return;
+    const given = $state.snapshot(answer);
+    const checked = checkClassify(print.answerKey, given);
     results[current] = checked;
-    if (checked.correct) solved[current] = true;
+    attempt = recordCheck($state.snapshot(attempt), current, given, checked);
   }
 
   function go(index: number) {
     current = index;
     mode = "core";
+    view = "work";
   }
 
   const subtypeLine = (r: ClassifyResult) =>
@@ -112,22 +143,49 @@
         long part after the <b>#</b>. If you copied it, check nothing was cut off.
       </p>
     </header>
-  {:else}
+  {:else if !attempt}
     <header class="bench-heading">
       <p class="eyebrow">Fingerprint Lab</p>
+      <h1 tabindex="-1">{activity.title.toUpperCase()}</h1>
+      <p class="lead">
+        {questionCount} {questionCount === 1 ? "print" : "prints"} to classify. Check each answer as
+        you go and try again as often as you like. At the end you can print a practice report to hand in.
+      </p>
+    </header>
+    <form class="controls start" onsubmit={start}>
+      <label class="field">
+        <span>Your name</span>
+        <input type="text" bind:value={name} autocomplete="name" maxlength="60" required />
+      </label>
+      <p class="note">Your name goes on your practice report. It stays on this device.</p>
+      <button class="primary-button" disabled={!name.trim()}>START <b>→</b></button>
+    </form>
+  {:else if view === "report"}
+    <PracticeReport activity={activity} {attempt} onback={() => (view = "work")} />
+  {:else if answer}
+    <header class="bench-heading">
+      <p class="eyebrow">Fingerprint Lab · {attempt.name}</p>
       <h1 tabindex="-1">{activity.title.toUpperCase()}</h1>
     </header>
 
     <nav class="question-nav" aria-label="Questions">
       {#each activity.questions as _, i (i)}
         <button
-          class:solved={solved[i]}
+          class:solved={solved(i)}
           aria-current={i === current ? "step" : undefined}
-          aria-label={`Question ${i + 1}${solved[i] ? ", done" : ""}`}
-          onclick={() => go(i)}>{solved[i] ? "✓" : i + 1}</button
+          aria-label={`Question ${i + 1}${solved(i) ? ", done" : ""}`}
+          onclick={() => go(i)}>{solved(i) ? "✓" : i + 1}</button
         >
       {/each}
+      <button class="report-link" onclick={() => (view = "report")}>Practice report</button>
     </nav>
+
+    {#if allSolved}
+      <div class="done-banner" role="status">
+        <p><b>All done!</b> Every print is classified. Print your practice report to hand in.</p>
+        <button class="primary-button" onclick={() => (view = "report")}>SEE MY REPORT <b>→</b></button>
+      </div>
+    {/if}
 
     <div class="lab">
       <section class="specimen" aria-label="The print">
@@ -146,8 +204,8 @@
         <div class="plate">
           <MarkingPlate
             {print}
-            bind:cores={answers[current].cores}
-            bind:deltas={answers[current].deltas}
+            bind:cores={attempt.answers[current].cores}
+            bind:deltas={attempt.answers[current].deltas}
             {mode}
             {result}
             onchange={edited}
@@ -162,7 +220,7 @@
           <legend>Pattern subtype</legend>
           {#each SUBTYPES as option (option)}
             <label class="choice">
-              <input type="radio" name="subtype-{current}" value={option} bind:group={answers[current].subtype} onchange={edited} />
+              <input type="radio" name="subtype-{current}" value={option} bind:group={attempt.answers[current].subtype} onchange={edited} />
               <span>{SUBTYPE_NAMES[option]}</span>
             </label>
           {/each}
@@ -185,7 +243,7 @@
 
         <div class="actions">
           <button class="primary-button" onclick={check} disabled={!print}>CHECK MY ANSWER</button>
-          {#if solved[current] && current < questionCount - 1}
+          {#if solved(current) && current < questionCount - 1}
             <button class="secondary-button bench-button" onclick={() => go(current + 1)}>NEXT QUESTION →</button>
           {/if}
         </div>
@@ -233,6 +291,55 @@
     background: #fff;
     font: 600 13px var(--mono);
     cursor: pointer;
+  }
+
+  .question-nav .report-link {
+    margin-left: auto;
+    padding: 0 14px;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .start {
+    max-width: 420px;
+    margin: 0 auto;
+  }
+
+  .field {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 4px;
+    font: 600 17px var(--display);
+  }
+
+  .field input {
+    padding: 10px 12px;
+    border: 1px solid #9aa29b;
+    font: 400 17px var(--serif);
+  }
+
+  .start .primary-button {
+    width: 100%;
+    margin-top: 18px;
+  }
+
+  .done-banner {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    align-items: center;
+    justify-content: space-between;
+    max-width: 1080px;
+    margin: 0 auto 18px;
+    padding: 14px 18px;
+    background: #e6f3e2;
+    border: 1px solid #1b8a3a;
+  }
+
+  .done-banner p {
+    margin: 0;
+    font-size: 17px;
   }
 
   .question-nav button.solved {
