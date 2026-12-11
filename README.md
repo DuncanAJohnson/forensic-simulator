@@ -7,7 +7,7 @@ to each one:
 | Address | Who it's for | What it is |
 | --- | --- | --- |
 | `/evidence-room` | Students | **Evidence Room.** Pick a crime scene, find every piece of evidence in it, and choose how to package each item. The clock then jumps forward 24 and 72 hours so you can see what your choices did to it. At the end you get an integrity report you can print or save as a PDF and hand in. |
-| `/fingerprint-lab` | Students | **Fingerprint Lab.** Opens an activity from a teacher's student link: classify prints (marking cores and deltas and counting ridges) and name or find minutiae, checking answers as you go. |
+| `/fingerprint-lab` | Students | **Fingerprint Lab.** Opens an activity from a teacher's student link: classify prints (marking cores and deltas and counting ridges), name or find minutiae, and compare a crime scene print with one known print or a lineup of suspects, checking answers as you go. |
 | `/fingerprint-generator` | Teachers | **Fingerprint Generator.** Make fingerprint images of any loop, whorl or arch, Classic or Magnified, with answer keys. Build a Fingerprint Lab activity and share it as one student link (the whole activity is packed into the link, see `src/lib/fingerprint-lab/link.ts`). |
 
 There is no database and no sign-in. Everything a student sees comes from files
@@ -47,7 +47,10 @@ seed always gives exactly the same print:
 4. **Condition** (`condition.ts`): a messy print can be rotated, cut to a
    partial print or smudged. Cores, deltas and the lines ridges are counted
    along always stay in clear view, and minutiae that can't be seen are left
-   out of the answer key.
+   out of the answer key. The finger is always grown upright and then turned,
+   so every impression of one seed has the same minutiae; a second impression
+   (`impression: 1`) gets its own smudges, cut and turn. Compare questions use
+   it as the crime scene print.
 5. **Image** (`render.ts`): ridges are inked onto a fingertip shape.
 
 The tests in `src/lib/fingerprints/` check the minutiae finder and ridge counter

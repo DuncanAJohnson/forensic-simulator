@@ -3,7 +3,23 @@
   import type { Activity } from "./activity.ts";
   import type { Attempt, QuestionWork } from "./attempt.ts";
   import { deltaName, type ClassifyAnswer, type ClassifyResult } from "./classify.ts";
+  import type { CompareAnswer, CompareResult } from "./compare.ts";
   import type { MinutiaeAnswer, MinutiaeResult } from "./minutiae.ts";
+
+  type Line = { ok: boolean; text: string };
+
+  const REASONS = {
+    subtype: "a different pattern subtype",
+    "ridge-count": "a different ridge count",
+    minutia: "a minutia that doesn't agree",
+  };
+
+  function kindName(index: number) {
+    const question = activity.questions[index];
+    if (question.kind === "classify") return "Classify";
+    if (question.kind === "compare") return question.knowns.length > 1 ? `Compare: lineup of ${question.knowns.length}` : "Compare";
+    return question.style === "name" ? "Minutiae: name the circled ones" : "Minutiae: find and label";
+  }
 
   interface Props {
     activity: Activity;
@@ -42,31 +58,53 @@
         { ok: (result.found ?? 0) >= question.count, text: `Found ${result.found ?? 0} of ${question.count}` },
       ];
     }
-    const answer = work.firstWrong.answer as ClassifyAnswer;
-    const result = work.firstWrong.result as ClassifyResult;
-    const lines: { ok: boolean; text: string }[] = [];
+    if (question.kind === "compare") {
+      const answer = work.firstWrong.answer as CompareAnswer;
+      const result = work.firstWrong.result as CompareResult;
+      const lineup = question.knowns.length > 1;
+      const lines = classifyLines(answer.unknown, result.unknown, "Unknown print: ");
+      result.knowns.forEach((known, i) => {
+        const name = lineup ? `Suspect ${i + 1}` : "Known print";
+        if (known.classify) lines.push(...classifyLines(answer.knowns[i].classify, known.classify, `${name}: `));
+        const { verdict, reason } = answer.knowns[i];
+        const backing =
+          verdict === "identification"
+            ? `, ${known.goodPairs} of ${activity.matchThreshold} matching minutiae right${known.pairs.length > known.goodPairs ? `, ${known.pairs.length - known.goodPairs} wrong` : ""}`
+            : verdict === "exclusion" && reason
+              ? `, because of ${REASONS[reason]}`
+              : "";
+        lines.push({ ok: known.correct, text: `${name}: ${verdict ?? "no conclusion"}${backing}` });
+      });
+      return lines;
+    }
+    return classifyLines(work.firstWrong.answer as ClassifyAnswer, work.firstWrong.result as ClassifyResult);
+  }
+
+  /** One classification, line by line. */
+  function classifyLines(answer: ClassifyAnswer, result: ClassifyResult, prefix = ""): Line[] {
+    const lines: Line[] = [];
     lines.push({
       ok: result.subtypeRight,
-      text: `Pattern subtype: ${answer.subtype ? SUBTYPE_NAMES[answer.subtype] : "none chosen"}`,
+      text: `${prefix}Pattern subtype: ${answer.subtype ? SUBTYPE_NAMES[answer.subtype] : "none chosen"}`,
     });
     const coresOn = result.cores.filter(Boolean).length;
     lines.push({
       ok: result.missedCores === 0 && coresOn === result.cores.length,
-      text: `Cores: ${result.cores.length} marked, ${coresOn} on a core${result.missedCores ? `, ${result.missedCores} missed` : ""}`,
+      text: `${prefix}Cores: ${result.cores.length} marked, ${coresOn} on a core${result.missedCores ? `, ${result.missedCores} missed` : ""}`,
     });
     const deltasOn = result.deltas.filter((d) => d.placed).length;
     lines.push({
       ok: result.missedDeltas === 0 && deltasOn === result.deltas.length,
-      text: `Deltas: ${result.deltas.length} marked, ${deltasOn} on a delta${result.missedDeltas ? `, ${result.missedDeltas} missed` : ""}`,
+      text: `${prefix}Deltas: ${result.deltas.length} marked, ${deltasOn} on a delta${result.missedDeltas ? `, ${result.missedDeltas} missed` : ""}`,
     });
     if (answer.deltas.length === 0) {
-      lines.push({ ok: result.missedDeltas === 0, text: "Ridge count: N/A" });
+      lines.push({ ok: result.missedDeltas === 0, text: `${prefix}Ridge count: N/A` });
     }
     answer.deltas.forEach((delta: ClassifyAnswer["deltas"][number], i: number) => {
       const judged = result.deltas[i].countRight;
       lines.push({
         ok: judged === true,
-        text: `Ridge count to delta ${deltaName(i)}: ${delta.ridgeCount}${judged === null ? " (delta not on a delta)" : ""}`,
+        text: `${prefix}Ridge count to delta ${deltaName(i)}: ${delta.ridgeCount}${judged === null ? " (delta not on a delta)" : ""}`,
       });
     });
     return lines;
@@ -90,9 +128,7 @@
       <li class="result-row">
         <div class="row-head">
           <span class="number">Q{i + 1}</span>
-          <span class="kind">
-            {#if activity.questions[i].kind === "classify"}Classify{:else if activity.questions[i].style === "name"}Minutiae: name the circled ones{:else}Minutiae: find and label{/if}
-          </span>
+          <span class="kind">{kindName(i)}</span>
           <span class="status" class:good={work.solved && work.tries === 1} class:bad={!work.solved}>{status(work)}</span>
         </div>
         {#if work.firstWrong}

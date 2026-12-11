@@ -39,7 +39,7 @@ describe("the teacher's saved activities", () => {
     const id = saveActivity(storage, activity("Alpha"));
     saveActivity(storage, activity("Alpha, edited", 2), id);
     expect(titles(storage)).toEqual(["Alpha, edited"]);
-    expect(loadActivities(storage)[0].activity.questions[0].print.seed).toBe(2);
+    expect(loadActivities(storage)[0].activity.questions[0]).toMatchObject({ print: { seed: 2 } });
   });
 
   it("deletes an activity", () => {

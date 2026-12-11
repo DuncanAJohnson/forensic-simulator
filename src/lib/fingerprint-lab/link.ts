@@ -1,5 +1,13 @@
 import type { Condition, MinutiaKind, PatternSubtype } from "#lib/fingerprints/types.ts";
-import { MAX_QUESTIONS, MAX_TITLE_BYTES, type Activity, type PrintRef, type Question } from "./activity.ts";
+import {
+  KNOWN_PRINTS,
+  MAX_QUESTIONS,
+  MAX_TITLE_BYTES,
+  sameFinger,
+  type Activity,
+  type PrintRef,
+  type Question,
+} from "./activity.ts";
 import { fromBase64Url, toBase64Url } from "./base64url.ts";
 import { BitReader, BitWriter } from "./bits.ts";
 
@@ -17,6 +25,10 @@ import { BitReader, BitWriter } from "./bits.ts";
  *     minutiae: style (1 bit: 0 name the circled ones, 1 find and label),
  *       how many (5 bits), which kinds may be circled (9 bits, one per
  *       MINUTIA_KINDS; all 0 means any kind), then a print
+ *     compare: the unknown print, how many known prints (3 bits), then for
+ *       each known print 1 bit: 1 if it's the same finger as the unknown
+ *       print, else 0 then its seed (31 bits) and pattern (3 bits). Known
+ *       prints are always clean.
  *   each print: seed (31 bits), pattern subtype (3 bits, see SUBTYPES),
  *     condition: partial, smudged, rotated (1 bit each)
  * It's all base64url text. Every version ever shared must keep opening.
@@ -24,7 +36,7 @@ import { BitReader, BitWriter } from "./bits.ts";
 const VERSION = 1;
 
 /** Stored by their position in these lists: append only, never reorder. */
-const KINDS: Question["kind"][] = ["classify", "minutiae"];
+const KINDS: Question["kind"][] = ["classify", "minutiae", "compare"];
 const SUBTYPES: PatternSubtype[] = [
   "left-loop",
   "right-loop",
@@ -49,6 +61,20 @@ const MINUTIA_KINDS: MinutiaKind[] = [
 
 function writeQuestion(writer: BitWriter, question: Question) {
   writer.write(KINDS.indexOf(question.kind), 3);
+  if (question.kind === "compare") {
+    const { unknown, knowns } = question;
+    if (knowns.length < KNOWN_PRINTS.min || knowns.length > KNOWN_PRINTS.max) throw new Error("Wrong number of known prints");
+    writePrint(writer, unknown);
+    writer.write(knowns.length, 3);
+    knowns.forEach((known, i) => {
+      const same = sameFinger(question, i);
+      writer.write(same ? 1 : 0, 1);
+      if (same) return;
+      writeSeed(writer, known.seed);
+      writer.write(SUBTYPES.indexOf(known.settings.subtype), 3);
+    });
+    return;
+  }
   if (question.kind === "minutiae") {
     if (!Number.isInteger(question.count) || question.count < 1 || question.count > 31) throw new Error("Count out of range");
     writer.write(question.style === "find" ? 1 : 0, 1);
@@ -61,6 +87,23 @@ function writeQuestion(writer: BitWriter, question: Question) {
 function readQuestion(reader: BitReader): Question {
   const kind = KINDS[reader.read(3)];
   if (kind === "classify") return { kind, print: readPrint(reader) };
+  if (kind === "compare") {
+    const unknown = readPrint(reader);
+    const count = reader.read(3);
+    if (count < KNOWN_PRINTS.min || count > KNOWN_PRINTS.max) throw new Error("Wrong number of known prints");
+    const knowns: PrintRef[] = [];
+    for (let i = 0; i < count; i++) {
+      if (reader.read(1)) {
+        knowns.push({ seed: unknown.seed, settings: { subtype: unknown.settings.subtype } });
+        continue;
+      }
+      const seed = reader.read(SEED_BITS);
+      const subtype = SUBTYPES[reader.read(3)];
+      if (!subtype) throw new Error("Unknown pattern");
+      knowns.push({ seed, settings: { subtype } });
+    }
+    return { kind, unknown, knowns };
+  }
   if (kind === "minutiae") {
     const style = reader.read(1) ? "find" : "name";
     const count = reader.read(5);
@@ -75,9 +118,13 @@ const SEED_BITS = 31;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-function writePrint(writer: BitWriter, { seed, settings }: PrintRef) {
+function writeSeed(writer: BitWriter, seed: number) {
   if (!Number.isInteger(seed) || seed < 0 || seed >= 2 ** SEED_BITS) throw new Error("Seed out of range");
   writer.write(seed, SEED_BITS);
+}
+
+function writePrint(writer: BitWriter, { seed, settings }: PrintRef) {
+  writeSeed(writer, seed);
   writer.write(SUBTYPES.indexOf(settings.subtype), 3);
   for (const mess of MESSES) writer.write(settings.condition?.[mess] ? 1 : 0, 1);
 }

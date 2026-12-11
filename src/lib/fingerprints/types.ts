@@ -68,6 +68,12 @@ export interface PrintSettings {
   subtype: PatternSubtype;
   /** Leave out for a clean print. */
   condition?: Condition;
+  /**
+   * Which impression of the finger this is. Every impression of one seed has
+   * the same ridges and minutiae; each gets its own smudges, cut and turn.
+   * Leave out (or 0) for the first.
+   */
+  impression?: number;
 }
 
 export interface Print {
@@ -83,5 +89,7 @@ export interface Print {
   ink: Float32Array;
   /** How clearly the ridges show, 0 to 1: below 1 where the print is smudged. */
   clarity: Float32Array;
+  /** How far the print is turned, in radians (0 unless rotated), around TURN_CENTER. */
+  rotation: number;
   answerKey: AnswerKey;
 }

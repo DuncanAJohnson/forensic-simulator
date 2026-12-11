@@ -11,6 +11,8 @@
     verdict?: "right" | "wrong" | null;
     /** Read out to screen readers, e.g. "core" or "delta A". */
     name: string;
+    /** "pair" draws it in orange, for matching minutiae in a Compare question. */
+    tone?: "pair";
   }
 </script>
 
@@ -284,7 +286,8 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="viewport"
-    class:ready={!!print && editable}
+    class:ready={!!print}
+    class:editable
     bind:this={viewport}
     onpointerdown={pointerDown}
     onpointermove={pointerMove}
@@ -304,7 +307,7 @@
       <PrintCanvas {print} scale={4} faded={!print} label="The fingerprint" />
       <svg viewBox="0 0 {WIDTH} {HEIGHT}" aria-hidden="true">
         {#each marks as mark, i (i)}
-          <g class="mark {mark.verdict ?? ''}" class:selected={i === selected && focused}>
+          <g class="mark {mark.tone ?? ''} {mark.verdict ?? ''}" class:selected={i === selected && focused}>
             {#if mark.shape === "triangle"}
               <polygon points={triangle(mark.at, 9 * unit)} />
             {:else if mark.shape === "ring"}
@@ -384,7 +387,7 @@
     outline-offset: 3px;
   }
 
-  .viewport.ready {
+  .viewport.ready.editable {
     cursor: crosshair;
   }
 
@@ -424,6 +427,14 @@
     paint-order: stroke;
     font-family: var(--display);
     font-weight: 700;
+  }
+
+  .pair {
+    stroke: #c2410c;
+  }
+
+  .pair text {
+    fill: #c2410c;
   }
 
   .mark.selected {

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { generatePrint } from "./print.ts";
-import { RIDGE_PERIOD } from "./print.ts";
+import { RIDGE_PERIOD, TURN_CENTER } from "./print.ts";
+import { rotate } from "./condition.ts";
 import type { Condition, MinutiaKind, PatternSubtype, Point, Print } from "./types.ts";
 
 const KINDS: MinutiaKind[] = [
@@ -220,6 +221,47 @@ describe("generatePrint", () => {
       expect(b.ridges).toEqual(a.ridges);
       expect(b.clarity).toEqual(a.clarity);
       expect(b.answerKey).toEqual(a.answerKey);
+    });
+  });
+
+  describe("second impressions of the same finger", () => {
+    /** Where a minutia of `print` sits on the finger itself, before the print was turned. */
+    const onFinger = (print: Print, at: Point) => rotate(at, TURN_CENTER, -print.rotation);
+
+    it.each([
+      ["left-loop", 501],
+      ["plain-whorl", 502],
+      ["tented-arch", 503],
+      ["double-loop-whorl", 504],
+    ] as const)("finds the same minutiae in a turned, smudged second impression (%s)", (subtype, seed) => {
+      const first = generatePrint({ subtype }, seed);
+      const second = generatePrint({ subtype, impression: 1, condition: { rotated: true, smudged: true } }, seed);
+      expect(Math.abs(second.rotation)).toBeGreaterThan(0.2);
+      const found = second.answerKey.minutiae;
+      expect(found.length).toBeGreaterThan(10);
+      let samePlace = 0;
+      let sameKind = 0;
+      for (const m of found) {
+        const at = onFinger(second, m.at);
+        const near = first.answerKey.minutiae.find((f) => Math.hypot(f.at.x - at.x, f.at.y - at.y) < RIDGE_PERIOD);
+        if (near) samePlace++;
+        if (near?.kind === m.kind) sameKind++;
+      }
+      expect(samePlace / found.length).toBeGreaterThan(0.85);
+      expect(sameKind / found.length).toBeGreaterThan(0.75);
+    });
+
+    it("gives each impression its own messiness", () => {
+      const settings = { subtype: "right-loop" as const, condition: { partial: true, smudged: true, rotated: true } };
+      const a = generatePrint(settings, 511);
+      const b = generatePrint({ ...settings, impression: 1 }, 511);
+      expect(b.rotation).not.toBe(a.rotation);
+      expect(b.clarity).not.toEqual(a.clarity);
+    });
+
+    it("leaves the first impression as it was", () => {
+      const settings = { subtype: "plain-arch" as const, condition: { smudged: true, partial: true } };
+      expect(generatePrint({ ...settings, impression: 0 }, 512).clarity).toEqual(generatePrint(settings, 512).clarity);
     });
   });
 });

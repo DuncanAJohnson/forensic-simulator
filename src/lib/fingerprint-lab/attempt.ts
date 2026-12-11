@@ -1,13 +1,22 @@
 import type { Question } from "./activity.ts";
 import type { ClassifyAnswer, ClassifyResult } from "./classify.ts";
+import type { CompareAnswer, CompareResult } from "./compare.ts";
 import type { MinutiaeAnswer, MinutiaeResult } from "./minutiae.ts";
 
 /** An answer to any kind of question; the question's kind says which. */
-export type Answer = ClassifyAnswer | MinutiaeAnswer;
-export type Result = ClassifyResult | MinutiaeResult;
+export type Answer = ClassifyAnswer | MinutiaeAnswer | CompareAnswer;
+export type Result = ClassifyResult | MinutiaeResult | CompareResult;
 
-export const blankAnswer = (kind: Question["kind"]): Answer =>
-  kind === "classify" ? { subtype: null, cores: [], deltas: [] } : { names: [], marks: [] };
+const blankClassify = (): ClassifyAnswer => ({ subtype: null, cores: [], deltas: [] });
+
+export function blankAnswer(question: Question): Answer {
+  if (question.kind === "classify") return blankClassify();
+  if (question.kind === "minutiae") return { names: [], marks: [] };
+  return {
+    unknown: blankClassify(),
+    knowns: question.knowns.map(() => ({ classify: blankClassify(), verdict: null, pairs: [], reason: null })),
+  };
+}
 
 /**
  * One student's run through one activity: their name, their answers so far,
@@ -30,12 +39,12 @@ export interface Attempt {
   work: QuestionWork[];
 }
 
-export function startAttempt(name: string, kinds: Question["kind"][], now = new Date()): Attempt {
+export function startAttempt(name: string, questions: Question[], now = new Date()): Attempt {
   return {
     name,
     startedAt: now.toISOString(),
-    answers: kinds.map(blankAnswer),
-    work: kinds.map(() => ({ tries: 0, solved: false, firstWrong: null })),
+    answers: questions.map(blankAnswer),
+    work: questions.map(() => ({ tries: 0, solved: false, firstWrong: null })),
   };
 }
 

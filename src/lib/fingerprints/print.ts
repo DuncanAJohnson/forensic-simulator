@@ -138,10 +138,7 @@ function archLayout(tented: boolean, { centerX, coreY, tilt, arch }: PatternBase
  * The fingertip's outline (1 inside, fading to 0 at a slightly wobbly edge) and
  * how much ink reached each part, which is never perfectly even.
  */
-function inkFor(
-  random: Random,
-  toUpright?: (p: Point) => Point,
-): { outline: Float32Array; ink: Float32Array } {
+function inkFor(random: Random): { outline: Float32Array; ink: Float32Array } {
   const edgeNoise = smoothNoise(random, 40);
   const pressure = smoothNoise(random, 70);
   const cx = PRINT_WIDTH / 2;
@@ -152,11 +149,9 @@ function inkFor(
   const ink = new Float32Array(PRINT_WIDTH * PRINT_HEIGHT);
   for (let y = 0; y < PRINT_HEIGHT; y++) {
     for (let x = 0; x < PRINT_WIDTH; x++) {
-      // A rotated print is drawn by asking where each pixel was before turning.
-      const { x: ux, y: uy } = toUpright ? toUpright({ x, y }) : { x, y };
       // A rounded-rectangle shape, like a rolled fingertip.
-      const shape = Math.pow(Math.abs((ux - cx) / rx), 2.4) + Math.pow(Math.abs((uy - cy) / ry), 2.4);
-      const edge = 1 + edgeNoise(ux, uy) * 0.06;
+      const shape = Math.pow(Math.abs((x - cx) / rx), 2.4) + Math.pow(Math.abs((y - cy) / ry), 2.4);
+      const edge = 1 + edgeNoise(x, y) * 0.06;
       const fade = Math.min(1, Math.max(0, (edge - shape) / 0.09));
       outline[y * PRINT_WIDTH + x] = fade;
       ink[y * PRINT_WIDTH + x] = fade * (0.78 + 0.22 * pressure(x, y));
@@ -169,7 +164,7 @@ function inkFor(
  * One ridge count per delta, from the core nearest that delta (the rule for
  * whorls with two cores; loops have just one of each).
  */
-function ridgeCountsFor(image: RidgeImage, { cores, deltas }: Layout): AnswerKey["ridgeCounts"] {
+function ridgeCountsFor(image: RidgeImage, { cores, deltas }: Pick<Layout, "cores" | "deltas">): AnswerKey["ridgeCounts"] {
   if (cores.length === 0) return [];
   return deltas.map((delta) => {
     const distance = (core: Point) => Math.hypot(core.x - delta.x, core.y - delta.y);
@@ -178,45 +173,70 @@ function ridgeCountsFor(image: RidgeImage, { cores, deltas }: Layout): AnswerKey
   });
 }
 
+/**
+ * An image turned on the page: each pixel takes the (smoothly blended) value
+ * from where it was before turning, or `outside` if that's off the page.
+ */
+function turnImage(values: Float32Array, toUpright: (p: Point) => Point, outside: number): Float32Array {
+  const turned = new Float32Array(values.length);
+  const at = (x: number, y: number) =>
+    x < 0 || y < 0 || x >= PRINT_WIDTH || y >= PRINT_HEIGHT ? outside : values[y * PRINT_WIDTH + x];
+  for (let y = 0; y < PRINT_HEIGHT; y++) {
+    for (let x = 0; x < PRINT_WIDTH; x++) {
+      const from = toUpright({ x, y });
+      const x0 = Math.floor(from.x);
+      const y0 = Math.floor(from.y);
+      const fx = from.x - x0;
+      const fy = from.y - y0;
+      const top = at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx;
+      const bottom = at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx;
+      turned[y * PRINT_WIDTH + x] = top * (1 - fy) + bottom * fy;
+    }
+  }
+  return turned;
+}
+
 /** Where to turn a rotated print around: the middle of the fingertip. */
-const TURN_CENTER = { x: PRINT_WIDTH / 2, y: PRINT_HEIGHT * 0.49 };
+export const TURN_CENTER = { x: PRINT_WIDTH / 2, y: PRINT_HEIGHT * 0.49 };
 
 export function generatePrint(settings: PrintSettings, seed: number): Print {
   const random = seededRandom(seed);
   const condition = settings.condition ?? {};
   // Messiness draws from its own random numbers, so a clean print comes out
-  // exactly the same as it did before conditions existed.
-  const mess = seededRandom(Math.imul(seed ^ 0x5bd1e995, 0x9e3779b1));
+  // exactly the same as it did before conditions existed, and every
+  // impression of the finger has the same ridges but its own mess.
+  const impression = Math.imul(settings.impression ?? 0, 0x27d4eb2f);
+  const mess = seededRandom(Math.imul(seed ^ 0x5bd1e995 ^ impression, 0x9e3779b1));
 
+  // The finger itself: grown upright, so every impression shares its ridges.
   const upright = layoutFor(settings, random);
-  const turn = condition.rotated ? rotationAngle(mess) : 0;
-  const toUpright = turn ? (p: Point) => rotate(p, TURN_CENTER, -turn) : undefined;
-  const layout: Layout = toUpright
-    ? {
-        cores: upright.cores.map((p) => rotate(p, TURN_CENTER, turn)),
-        deltas: upright.deltas.map((p) => rotate(p, TURN_CENTER, turn)),
-        flow: (x, y) => {
-          const p = toUpright({ x, y });
-          return upright.flow(p.x, p.y) + turn;
-        },
-      }
-    : upright;
-
   const wobble = smoothNoise(random, 90);
-  const direction: Flow = (x, y) => layout.flow(x, y) + wobble(x, y) * 0.12;
   const field = growRidges({
     width: PRINT_WIDTH,
     height: PRINT_HEIGHT,
     period: RIDGE_PERIOD,
     random,
-    direction,
+    direction: (x, y) => upright.flow(x, y) + wobble(x, y) * 0.12,
   });
-  const { outline, ink } = inkFor(random, toUpright);
+  let ridges = field.values;
+  let { outline, ink } = inkFor(random);
+
+  // A rotated print is the same finger turned on the page.
+  const turn = condition.rotated ? rotationAngle(mess) : 0;
+  let layout: Pick<Layout, "cores" | "deltas"> = upright;
+  if (turn) {
+    const turned = (p: Point) => rotate(p, TURN_CENTER, turn);
+    layout = { cores: upright.cores.map(turned), deltas: upright.deltas.map(turned) };
+    const toUpright = (p: Point) => rotate(p, TURN_CENTER, -turn);
+    ridges = turnImage(ridges, toUpright, -1);
+    outline = turnImage(outline, toUpright, 0);
+    ink = turnImage(ink, toUpright, 0);
+  }
 
   const image: RidgeImage = {
     width: PRINT_WIDTH,
     height: PRINT_HEIGHT,
-    isRidge: Uint8Array.from(field.values, (v) => (v > 0 ? 1 : 0)),
+    isRidge: Uint8Array.from(ridges, (v) => (v > 0 ? 1 : 0)),
   };
   const ridgeCounts = ridgeCountsFor(image, layout);
 
@@ -256,10 +276,11 @@ export function generatePrint(settings: PrintSettings, seed: number): Print {
     settings,
     width: PRINT_WIDTH,
     height: PRINT_HEIGHT,
-    ridges: field.values,
+    ridges,
     outline,
     ink,
     clarity,
+    rotation: turn,
     answerKey,
   };
 }

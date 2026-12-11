@@ -74,6 +74,38 @@ describe("student links", () => {
     });
   });
 
+  it("rebuilds Compare questions, keeping which known print is the same finger", () => {
+    const withCompare: Activity = {
+      ...activity,
+      matchThreshold: 10,
+      questions: [
+        {
+          kind: "compare",
+          unknown: { seed: 77, settings: { subtype: "left-loop", condition: { partial: true, rotated: true } } },
+          knowns: [{ seed: 77, settings: { subtype: "left-loop" } }],
+        },
+        {
+          kind: "compare",
+          unknown: { seed: 90, settings: { subtype: "plain-whorl", condition: { smudged: true } } },
+          knowns: [
+            { seed: 91, settings: { subtype: "plain-whorl" } },
+            { seed: 90, settings: { subtype: "right-loop" } },
+            { seed: 90, settings: { subtype: "plain-whorl" } },
+          ],
+        },
+      ],
+    };
+    expect(decodeActivity(encodeActivity(withCompare))).toEqual(withCompare);
+  });
+
+  it("refuses a Compare question with no known print", () => {
+    const empty: Activity = {
+      ...activity,
+      questions: [{ kind: "compare", unknown: { seed: 1, settings: { subtype: "plain-arch" } }, knowns: [] }],
+    };
+    expect(() => encodeActivity(empty)).toThrow();
+  });
+
   it("keeps the link short", () => {
     const long: Activity = {
       title: "Unit 4 review",

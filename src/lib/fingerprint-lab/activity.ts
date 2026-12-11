@@ -34,7 +34,39 @@ export interface MinutiaeQuestion {
   print: PrintRef;
 }
 
-export type Question = ClassifyQuestion | MinutiaeQuestion;
+/**
+ * A Compare question: an unknown print (lifted from a crime scene) against
+ * one or more known prints (inked on a card, so always clean). A known print
+ * with the unknown print's seed and pattern is the same finger: an
+ * identification. Any other is an exclusion. With several known prints it's
+ * a lineup.
+ */
+export interface CompareQuestion {
+  kind: "compare";
+  unknown: PrintRef;
+  knowns: PrintRef[];
+}
+
+export type Question = ClassifyQuestion | MinutiaeQuestion | CompareQuestion;
+
+/** How many known prints a Compare question can hold. */
+export const KNOWN_PRINTS = { min: 1, max: 6 } as const;
+
+/** Whether known print `index` came from the same finger as the unknown print. */
+export const sameFinger = (question: CompareQuestion, index: number) =>
+  question.knowns[index].seed === question.unknown.seed &&
+  question.knowns[index].settings.subtype === question.unknown.settings.subtype;
+
+/**
+ * Every print a question shows, in order. In a Compare question the unknown
+ * print comes first, as the finger's second impression, so it differs from a
+ * matching known print the way a crime scene print differs from an inked one.
+ */
+export function printsOf(question: Question): PrintRef[] {
+  if (question.kind !== "compare") return [question.print];
+  const { seed, settings } = question.unknown;
+  return [{ seed, settings: { ...settings, impression: 1 } }, ...question.knowns];
+}
 
 /** How many minutiae a question can ask for. */
 export const MINUTIAE_COUNT = { min: 1, max: 20 } as const;

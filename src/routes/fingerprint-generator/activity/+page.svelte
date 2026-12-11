@@ -3,13 +3,17 @@
   import TopBar from "#lib/components/TopBar.svelte";
   import {
     DEFAULT_MATCH_THRESHOLD,
+    KNOWN_PRINTS,
     MAX_QUESTIONS,
     MAX_TITLE_BYTES,
     MINUTIAE_COUNT,
+    printsOf,
+    sameFinger,
     type Activity,
     type PrintRef,
     type Question,
   } from "#lib/fingerprint-lab/activity.ts";
+  import { matchingMinutiae } from "#lib/fingerprint-lab/compare.ts";
   import { pickCircled } from "#lib/fingerprint-lab/minutiae.ts";
   import { studentLink } from "#lib/fingerprint-lab/link.ts";
   import {
@@ -42,7 +46,11 @@
 
   const MINUTIA_KINDS = Object.keys(MINUTIA_NAMES) as MinutiaKind[];
 
-  /** A question as it's being edited. Minutiae settings are kept even on Classify questions. */
+  /**
+   * A question as it's being edited. Every kind's settings are kept, whatever
+   * the kind. For a Compare question, `subtype`, `condition` and `seed` are the
+   * unknown print's.
+   */
   interface Draft {
     id: number;
     kind: Question["kind"];
@@ -53,7 +61,35 @@
     count: number;
     /** Kinds that may be circled; empty means any kind. */
     kinds: MinutiaKind[];
+    /** How many known prints: 1 for one-to-one, more for a lineup. */
+    suspects: number;
+    /** One-to-one: is the known print the same finger? "random" decides by `coin`. */
+    outcome: "identification" | "exclusion" | "random";
+    coin: boolean;
+    /** Lineup: no suspect matches, or else suspect `matchAt` does. */
+    nobodyMatches: boolean;
+    matchAt: number;
+    /** The patterns of the known prints that aren't a match. */
+    knownPattern: PatternSubtype | "same" | "mixed";
+    /** A different finger for each known print slot, used when it isn't the match. */
+    others: { seed: number; subtype: PatternSubtype }[];
   }
+
+  const otherFingers = () => Array.from({ length: KNOWN_PRINTS.max }, () => ({ seed: newSeed(), subtype: randomSubtype() }));
+
+  /** A new print for the question: a new finger, and new other fingers and match for a Compare question. */
+  function reprint(q: Draft) {
+    q.seed = newSeed();
+    q.others = otherFingers();
+    q.coin = Math.random() < 0.5;
+    q.matchAt = Math.floor(Math.random() * KNOWN_PRINTS.max);
+  }
+
+  /** Which known print is the same finger as the unknown print, or -1 for none. */
+  const matchIndex = (q: Draft, count: number) => {
+    if (count === 1) return q.outcome === "identification" || (q.outcome === "random" && q.coin) ? 0 : -1;
+    return q.nobodyMatches ? -1 : q.matchAt % count;
+  };
 
   let nextId = 1;
   const randomSubtype = () => SUBTYPES[Math.floor(Math.random() * SUBTYPES.length)];
@@ -66,11 +102,30 @@
     style: "name",
     count: 6,
     kinds: [],
+    suspects: 1,
+    outcome: "random",
+    coin: Math.random() < 0.5,
+    nobodyMatches: false,
+    matchAt: Math.floor(Math.random() * KNOWN_PRINTS.max),
+    knownPattern: "same",
+    others: otherFingers(),
   });
 
   function toQuestion(q: Draft): Question {
     const print = printRef(q);
     if (q.kind === "classify") return { kind: "classify", print };
+    if (q.kind === "compare") {
+      const count = Math.min(KNOWN_PRINTS.max, Math.max(KNOWN_PRINTS.min, Math.round(q.suspects) || 1));
+      const match = matchIndex(q, count);
+      const knowns = q.others.slice(0, count).map((other, i): PrintRef => {
+        if (i === match) return { seed: q.seed, settings: { subtype: q.subtype } };
+        const subtype = q.knownPattern === "same" ? q.subtype : q.knownPattern === "mixed" ? other.subtype : q.knownPattern;
+        // Never the unknown finger by accident.
+        const seed = other.seed === q.seed && subtype === q.subtype ? (other.seed + 1) % 2 ** 31 : other.seed;
+        return { seed, settings: { subtype } };
+      });
+      return { kind: "compare", unknown: print, knowns };
+    }
     const count = Math.min(MINUTIAE_COUNT.max, Math.max(MINUTIAE_COUNT.min, Math.round(q.count) || 1));
     return { kind: "minutiae", style: q.style, count, kinds: q.kinds.length ? [...q.kinds] : null, print };
   }
@@ -85,6 +140,7 @@
 
   function newActivity() {
     title = "";
+    matchThreshold = DEFAULT_MATCH_THRESHOLD;
     questions = [draft("left-loop"), draft("plain-whorl"), draft("tented-arch")];
     savedId = null;
     baseline = null;
@@ -92,20 +148,39 @@
 
   function openSaved({ id, activity: opened }: SavedActivity) {
     title = opened.title;
-    questions = opened.questions.map((q) => ({
-      id: nextId++,
-      kind: q.kind,
-      style: q.kind === "minutiae" ? q.style : "name",
-      count: q.kind === "minutiae" ? q.count : 6,
-      kinds: q.kind === "minutiae" ? [...(q.kinds ?? [])] : [],
-      subtype: q.print.settings.subtype,
-      seed: q.print.seed,
-      condition: {
-        partial: !!q.print.settings.condition?.partial,
-        smudged: !!q.print.settings.condition?.smudged,
-        rotated: !!q.print.settings.condition?.rotated,
-      },
-    }));
+    matchThreshold = opened.matchThreshold;
+    questions = opened.questions.map((q): Draft => {
+      const print = q.kind === "compare" ? q.unknown : q.print;
+      const restored: Draft = {
+        ...draft(print.settings.subtype, q.kind),
+        seed: print.seed,
+        condition: {
+          partial: !!print.settings.condition?.partial,
+          smudged: !!print.settings.condition?.smudged,
+          rotated: !!print.settings.condition?.rotated,
+        },
+      };
+      if (q.kind === "minutiae") Object.assign(restored, { style: q.style, count: q.count, kinds: [...(q.kinds ?? [])] });
+      if (q.kind === "compare") {
+        const match = q.knowns.findIndex((_, i) => sameFinger(q, i));
+        const others = q.knowns.filter((_, i) => i !== match).map((k) => k.settings.subtype);
+        q.knowns.forEach((k, i) => {
+          if (i !== match) restored.others[i] = { seed: k.seed, subtype: k.settings.subtype };
+        });
+        Object.assign(restored, {
+          suspects: q.knowns.length,
+          outcome: match === 0 ? "identification" : "exclusion",
+          nobodyMatches: match === -1,
+          matchAt: Math.max(match, 0),
+          knownPattern: others.every((t) => t === print.settings.subtype)
+            ? "same"
+            : others.every((t) => t === others[0])
+              ? others[0]
+              : "mixed",
+        });
+      }
+      return restored;
+    });
     savedId = id;
     baseline = null;
   }
@@ -132,19 +207,38 @@
   const printKey = (ref: PrintRef) => JSON.stringify(ref);
   $effect(() => {
     for (const q of questions) {
-      const ref = printRef(q);
-      const key = printKey(ref);
-      if (key in prints) continue;
-      makePrint(ref.settings, ref.seed).then((print) => {
-        prints[key] = print;
-      });
+      for (const ref of printsOf(toQuestion(q))) {
+        const key = printKey(ref);
+        if (key in prints) continue;
+        makePrint(ref.settings, ref.seed).then((print) => {
+          prints[key] = print;
+        });
+      }
     }
   });
+
+  /** A Compare question's drawn prints, unknown first, or null while any is still drawing. */
+  const comparePrints = (q: Draft) => {
+    const drawn = printsOf(toQuestion(q)).map((ref) => prints[printKey(ref)]);
+    return drawn.every(Boolean) ? drawn : null;
+  };
+  /** How many matching minutiae a student could mark, when the known print is a match. */
+  const matchable = (q: Draft): number | null => {
+    const question = toQuestion(q);
+    const drawn = comparePrints(q);
+    if (question.kind !== "compare" || !drawn) return null;
+    const match = question.knowns.findIndex((_, i) => sameFinger(question, i));
+    if (match === -1) return null;
+    const side = (p: Print) => ({ key: p.answerKey, rotation: p.rotation });
+    return matchingMinutiae(side(drawn[0]), side(drawn[match + 1]));
+  };
+  let matchThreshold = $state(DEFAULT_MATCH_THRESHOLD);
+  const hasCompare = $derived(questions.some((q) => q.kind === "compare"));
 
   const titleBytes = $derived(new TextEncoder().encode(title).length);
   const activity = $derived<Activity>({
     title: title.trim() || "Fingerprint Lab",
-    matchThreshold: DEFAULT_MATCH_THRESHOLD,
+    matchThreshold: Math.min(31, Math.max(1, Math.round(matchThreshold) || DEFAULT_MATCH_THRESHOLD)),
     questions: questions.map(toQuestion),
   });
   let origin = $state("");
@@ -264,6 +358,15 @@
       {#if titleBytes > MAX_TITLE_BYTES}
         <p class="note warn">That title is too long for a link. Try a shorter one.</p>
       {/if}
+      {#if hasCompare}
+        <label class="field">
+          <span>Match threshold</span>
+          <input type="number" min="1" max="31" bind:value={matchThreshold} />
+        </label>
+        <p class="note">
+          How many matching minutiae students must mark to call two prints a match. Illinois uses 8.
+        </p>
+      {/if}
 
       <h2 class="panel-heading">Student link</h2>
       {#if link}
@@ -319,7 +422,7 @@
       <h2 id="questions-heading" class="sr-only">Questions</h2>
       <ol>
         {#each questions as question, index (question.id)}
-          {@const key = printKey(printRef(question))}
+          {@const key = printKey(printsOf(toQuestion(question))[0])}
           <li class="question">
             <div class="thumb">
               {#if question.kind === "minutiae" && question.style === "name" && prints[key]}
@@ -333,8 +436,9 @@
                 print={prints[key] ?? null}
                 scale={0.6}
                 faded={!prints[key]}
-                label={`Question ${index + 1}: ${SUBTYPE_NAMES[question.subtype].toLowerCase()}`}
+                label={`Question ${index + 1}: ${question.kind === "compare" ? "unknown print, " : ""}${SUBTYPE_NAMES[question.subtype].toLowerCase()}`}
               />
+              {#if question.kind === "compare"}<p class="thumb-caption">Unknown print</p>{/if}
             </div>
             <div class="question-body">
               <p class="question-title">
@@ -342,6 +446,13 @@
                 {#if question.kind === "classify"}
                   Classify
                   <small>mark the core(s) and delta(s), name the pattern, count the ridges</small>
+                {:else if question.kind === "compare"}
+                  Compare
+                  <small>
+                    {question.suspects > 1
+                      ? "a lineup: an identification or exclusion for each suspect, backed up"
+                      : "classify both prints, then an identification (with matching minutiae) or exclusion (with a reason)"}
+                  </small>
                 {:else}
                   Minutiae
                   <small>
@@ -381,6 +492,66 @@
                   {/if}
                 </div>
               {/if}
+              {#if question.kind === "compare"}
+                {@const question_ = toQuestion(question)}
+                {@const enough = matchable(question)}
+                <div class="minutiae-settings">
+                  <label class="field inline">
+                    <span>Known prints</span>
+                    <select bind:value={question.suspects}>
+                      <option value={1}>1 (one to one)</option>
+                      {#each [2, 3, 4, 5, 6] as n (n)}<option value={n}>{n} suspects (a lineup)</option>{/each}
+                    </select>
+                  </label>
+                  {#if question.suspects === 1}
+                    <label class="field inline">
+                      <span>Answer</span>
+                      <select bind:value={question.outcome}>
+                        <option value="random">Random: {question.coin ? "this one is" : "this one is not"} a match</option>
+                        <option value="identification">Identification (the same finger)</option>
+                        <option value="exclusion">Exclusion (a different finger)</option>
+                      </select>
+                    </label>
+                  {:else}
+                    <label class="toggle">
+                      <input type="checkbox" bind:checked={question.nobodyMatches} />
+                      <span>Nobody matches</span>
+                    </label>
+                  {/if}
+                  <label class="field inline">
+                    <span>Other fingers</span>
+                    <select bind:value={question.knownPattern}>
+                      <option value="same">Same pattern as the unknown print (harder)</option>
+                      <option value="mixed">Mixed patterns</option>
+                      {#each SUBTYPES as option (option)}<option value={option}>{SUBTYPE_NAMES[option]}</option>{/each}
+                    </select>
+                  </label>
+                  {#if question_.kind === "compare"}
+                    <ul class="knowns" aria-label="Known prints">
+                      {#each question_.knowns as known, i (i)}
+                        {@const knownPrint = prints[printKey(known)]}
+                        <li>
+                          <PrintCanvas
+                            print={knownPrint ?? null}
+                            scale={0.25}
+                            faded={!knownPrint}
+                            label={`${question.suspects > 1 ? `Suspect ${i + 1}` : "Known print"}: ${SUBTYPE_NAMES[known.settings.subtype].toLowerCase()}`}
+                          />
+                          <small class:match={sameFinger(question_, i)}>
+                            {question.suspects > 1 ? `Suspect ${i + 1}` : "Known"}{sameFinger(question_, i) ? " · match" : ""}
+                          </small>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                  {#if enough !== null && enough < matchThreshold}
+                    <p class="note warn">
+                      Only {enough} minutiae show in both prints, fewer than the match threshold of {matchThreshold}. Try a
+                      new print, a cleaner unknown print, or a lower threshold.
+                    </p>
+                  {/if}
+                </div>
+              {/if}
               <label class="field inline">
                 <span>Pattern</span>
                 <select bind:value={question.subtype} onchange={() => (question.seed = newSeed())}>
@@ -398,7 +569,7 @@
                 {/each}
               </div>
               <div class="row-actions">
-                <button class="small-button" onclick={() => (question.seed = newSeed())}>New print</button>
+                <button class="small-button" onclick={() => reprint(question)}>{question.kind === "compare" ? "New prints" : "New print"}</button>
                 <button class="small-button" onclick={() => move(index, -1)} disabled={index === 0} aria-label={`Move question ${index + 1} up`}>↑</button>
                 <button
                   class="small-button"
@@ -430,6 +601,13 @@
           disabled={questions.length >= MAX_QUESTIONS}
         >
           + ADD A MINUTIAE QUESTION
+        </button>
+        <button
+          class="secondary-button bench-button"
+          onclick={() => (questions = [...questions, { ...draft(randomSubtype(), "compare"), condition: { partial: true, smudged: true, rotated: false } }])}
+          disabled={questions.length >= MAX_QUESTIONS}
+        >
+          + ADD A COMPARE QUESTION
         </button>
       </div>
     </section>
@@ -656,8 +834,38 @@
 
   .add-row {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 10px;
+  }
+
+  .thumb-caption {
+    margin: 4px 0 0;
+    font: 600 12px var(--mono);
+    text-align: center;
+  }
+
+  .knowns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .knowns li {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+  }
+
+  .knowns small {
+    font: 400 12px var(--mono);
+  }
+
+  .knowns small.match {
+    color: #1b6a32;
+    font-weight: 700;
   }
 
   .thumb {
@@ -685,7 +893,7 @@
   }
 
   .minutiae-settings .field.inline {
-    grid-template-columns: 90px 1fr;
+    grid-template-columns: 110px 1fr;
   }
 
   .kinds summary {

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { SUBTYPE_NAMES } from "#lib/fingerprints/names.ts";
-  import type { PatternSubtype, Point, Print } from "#lib/fingerprints/types.ts";
-  import { deltaName, type ClassifyAnswer, type ClassifyResult, type MarkMode } from "./classify.ts";
-  import MarkingPlate, { type PlateMark } from "./MarkingPlate.svelte";
+  import type { Point, Print } from "#lib/fingerprints/types.ts";
+  import type { ClassifyAnswer, ClassifyResult, MarkMode } from "./classify.ts";
+  import ClassifyFields from "./ClassifyFields.svelte";
+  import { classifyFeedback, classifyItems, classifyTodo, placeLandmark } from "./classifyView.ts";
+  import MarkingPlate from "./MarkingPlate.svelte";
   import QuestionActions from "./QuestionActions.svelte";
 
   interface Props {
@@ -21,31 +22,11 @@
 
   let { print, answer, result, position, solved, hasNext, onedit, oncheck, onnext }: Props = $props();
 
-  const SUBTYPES = Object.keys(SUBTYPE_NAMES) as PatternSubtype[];
   let mode = $state<MarkMode>("core");
-
-  const verdict = (right: boolean | undefined): PlateMark["verdict"] => (result ? (right ? "right" : "wrong") : null);
-  const marks = $derived<PlateMark[]>([
-    ...answer.cores.map((at, i) => ({ at, shape: "circle" as const, name: "core", verdict: verdict(result?.cores[i]) })),
-    ...answer.deltas.map((d, i) => ({
-      at: d.at,
-      shape: "triangle" as const,
-      label: deltaName(i),
-      name: `delta ${deltaName(i)}`,
-      verdict: verdict(result?.deltas[i]?.placed),
-    })),
-  ]);
+  const items = $derived(classifyItems(answer, result, onedit));
 
   function place(at: Point) {
-    if (mode === "core") answer.cores.push(at);
-    else answer.deltas.push({ at, ridgeCount: null });
-    onedit();
-  }
-
-  /** Marks are numbered cores first, then deltas, as `marks` lists them. */
-  function remove(index: number) {
-    if (index < answer.cores.length) answer.cores.splice(index, 1);
-    else answer.deltas.splice(index - answer.cores.length, 1);
+    placeLandmark(answer, mode, at);
     onedit();
   }
 
@@ -56,28 +37,6 @@
     else return false;
     return true;
   }
-
-  const feedback = $derived.by(() => {
-    if (!result?.complete) return [];
-    const lines: { ok: boolean; text: string }[] = [
-      { ok: result.subtypeRight, text: result.subtypeRight ? "The pattern subtype is right." : "The pattern subtype isn't right." },
-    ];
-    const wrongCores = result.cores.filter((c) => !c).length;
-    const wrongDeltas = result.deltas.filter((d) => !d.placed).length;
-    const missed = (n: number, what: string) => (n > 1 ? `${n} ${what}s are missing.` : `A ${what} is missing.`);
-    const off = (n: number, what: string) => (n > 1 ? `${n} ${what} marks aren't on a ${what}.` : `A ${what} mark isn't on a ${what}.`);
-    const before = lines.length;
-    if (result.missedCores) lines.push({ ok: false, text: missed(result.missedCores, "core") });
-    if (wrongCores) lines.push({ ok: false, text: off(wrongCores, "core") });
-    if (result.missedDeltas) lines.push({ ok: false, text: missed(result.missedDeltas, "delta") });
-    if (wrongDeltas) lines.push({ ok: false, text: off(wrongDeltas, "delta") });
-    if (lines.length === before) lines.push({ ok: true, text: "Every core and delta is marked in the right place." });
-    result.deltas.forEach((d, i) => {
-      if (d.countRight !== null)
-        lines.push({ ok: d.countRight, text: `Delta ${deltaName(i)}: the ridge count ${d.countRight ? "is" : "isn't"} right.` });
-    });
-    return lines;
-  });
 </script>
 
 <div class="lab">
@@ -95,7 +54,14 @@
       </button>
     </div>
     <div class="plate">
-      <MarkingPlate {print} {marks} placing={mode} onplace={place} onremove={remove} onkey={plateKey} />
+      <MarkingPlate
+        {print}
+        marks={items.map((item) => item.mark)}
+        placing={mode}
+        onplace={place}
+        onremove={(i) => items[i].remove()}
+        onkey={plateKey}
+      />
       {#if !print}<p class="working" role="status">Developing the print…</p>{/if}
     </div>
     <p class="note centered">
@@ -105,41 +71,15 @@
   </section>
 
   <section class="controls" aria-label="Your answer">
-    <fieldset>
-      <legend>Pattern subtype</legend>
-      {#each SUBTYPES as option (option)}
-        <label class="choice">
-          <input type="radio" name="subtype" value={option} bind:group={answer.subtype} onchange={onedit} />
-          <span>{SUBTYPE_NAMES[option]}</span>
-        </label>
-      {/each}
-    </fieldset>
-
-    <fieldset>
-      <legend>Ridge count</legend>
-      {#if answer.deltas.length === 0}
-        <p class="note">No delta marked, so there's no ridge count: <b>N/A</b>.</p>
-      {:else}
-        <p class="note">
-          Count the ridges crossed by a straight line from each delta to the core nearest it. Don't count
-          the core or the delta.
-        </p>
-        {#each answer.deltas as delta, i (i)}
-          <label class="count">
-            <span>Delta {deltaName(i)}</span>
-            <input type="number" min="0" max="60" inputmode="numeric" bind:value={delta.ridgeCount} oninput={onedit} />
-          </label>
-        {/each}
-      {/if}
-    </fieldset>
+    <ClassifyFields {answer} group="subtype" {onedit} />
 
     <QuestionActions
       ready={!!print}
       {result}
       {solved}
       {hasNext}
-      incomplete={`Choose a pattern subtype${answer.deltas.length ? " and give a ridge count for every delta" : ""} before checking.`}
-      {feedback}
+      incomplete={`Please ${classifyTodo(answer)} before checking.`}
+      feedback={result?.complete ? classifyFeedback(result) : []}
       {oncheck}
       {onnext}
     />

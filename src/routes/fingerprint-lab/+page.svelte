@@ -1,18 +1,21 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import TopBar from "#lib/components/TopBar.svelte";
-  import type { Activity, Question } from "#lib/fingerprint-lab/activity.ts";
+  import { printsOf, sameFinger, type Activity, type Question } from "#lib/fingerprint-lab/activity.ts";
   import {
     loadAttempt,
     NAME_KEY,
     recordCheck,
     saveAttempt,
     startAttempt,
+    type Answer,
     type Attempt,
     type Result,
   } from "#lib/fingerprint-lab/attempt.ts";
   import { checkClassify, type ClassifyAnswer, type ClassifyResult } from "#lib/fingerprint-lab/classify.ts";
   import ClassifyQuestion from "#lib/fingerprint-lab/ClassifyQuestion.svelte";
+  import { checkCompare, type CompareAnswer, type CompareResult } from "#lib/fingerprint-lab/compare.ts";
+  import CompareQuestion from "#lib/fingerprint-lab/CompareQuestion.svelte";
   import { decodeActivity } from "#lib/fingerprint-lab/link.ts";
   import {
     checkFind,
@@ -28,7 +31,7 @@
   import type { Minutia, Print } from "#lib/fingerprints/types.ts";
 
   const description =
-    "Classify fingerprints, mark cores and deltas, count ridges and name minutiae in an activity from your teacher.";
+    "Classify fingerprints, count ridges, name minutiae and compare crime scene prints with suspects in an activity from your teacher.";
 
   /** Where the page is: reading the link, a broken link, or an activity to work on. */
   let activity = $state.raw<Activity | null | "loading">("loading");
@@ -39,7 +42,8 @@
   let view = $state<"work" | "report">("work");
   let results = $state<(Result | null)[]>([]);
   let current = $state(0);
-  let prints = $state.raw<(Print | null)[]>([]);
+  /** Each question's prints (see printsOf), null until drawn. */
+  let prints = $state.raw<(Print | null)[][]>([]);
 
   function open() {
     code = window.location.hash.slice(1);
@@ -50,14 +54,16 @@
     attempt = loadAttempt(localStorage, code, count);
     name = attempt?.name ?? localStorage.getItem(NAME_KEY) ?? "";
     results = Array(count).fill(null);
-    prints = Array(count).fill(null);
+    prints = opened.questions.map((q) => printsOf(q).map(() => null));
     current = attempt ? Math.max(0, attempt.work.findIndex((w) => !w.solved)) : 0;
     view = "work";
     // Draw the prints one after another, in order, in the background.
     opened.questions.forEach((question, i) =>
-      makePrint(question.print.settings, question.print.seed).then((print) => {
-        prints = prints.map((p, j) => (j === i ? print : p));
-      }),
+      printsOf(question).forEach((ref, k) =>
+        makePrint(ref.settings, ref.seed).then((print) => {
+          prints = prints.map((row, j) => (j === i ? row.map((p, l) => (l === k ? print : p)) : row));
+        }),
+      ),
     );
   }
 
@@ -84,7 +90,7 @@
     } catch {
       // The name just won't be filled in next time.
     }
-    attempt = startAttempt(name.trim(), questions.map((q) => q.kind));
+    attempt = startAttempt(name.trim(), questions);
   }
 
   /** The minutiae a "name the circled ones" question circles, once its print is drawn. */
@@ -94,7 +100,9 @@
       : [];
 
   const question = $derived(questions[current]);
-  const print = $derived(prints[current] ?? null);
+  const questionPrints = $derived(prints[current] ?? []);
+  const print = $derived(questionPrints[0] ?? null);
+  const ready = $derived(questionPrints.length > 0 && questionPrints.every(Boolean));
   const circled = $derived(question ? circledFor(question, print) : []);
   const solved = (i: number) => attempt?.work[i].solved ?? false;
   const allSolved = $derived(!!attempt && attempt.work.every((w) => w.solved));
@@ -102,15 +110,25 @@
   /** Any change to the answer clears the last check, ready to check again. */
   const edited = () => (results[current] = null);
 
-  function grade(answer: ClassifyAnswer | MinutiaeAnswer): Result {
+  function grade(answer: Answer): Result {
     const key = print!.answerKey;
     if (question.kind === "classify") return checkClassify(key, answer as ClassifyAnswer);
+    if (question.kind === "compare") {
+      const [unknown, ...knowns] = questionPrints as Print[];
+      const side = (p: Print) => ({ key: p.answerKey, rotation: p.rotation });
+      return checkCompare(
+        side(unknown),
+        knowns.map((p, i) => ({ side: side(p), sameFinger: sameFinger(question, i) })),
+        answer as CompareAnswer,
+        { threshold: (activity as Activity).matchThreshold, classifyKnowns: question.knowns.length === 1 },
+      );
+    }
     const { names, marks } = answer as MinutiaeAnswer;
     return question.style === "name" ? checkNames(circled, names) : checkFind(key, marks, question.count);
   }
 
   function check() {
-    if (!print || !attempt) return;
+    if (!ready || !attempt) return;
     const given = $state.snapshot(attempt.answers[current]);
     const checked = grade(given);
     results[current] = checked;
@@ -122,17 +140,17 @@
     view = "work";
   }
 
-  const KIND_COUNTS = $derived({
-    classify: questions.filter((q) => q.kind === "classify").length,
-    minutiae: questions.filter((q) => q.kind === "minutiae").length,
-  });
+  const howMany = (kind: Question["kind"]) => questions.filter((q) => q.kind === kind).length;
   const summary = $derived(
     [
-      KIND_COUNTS.classify && `${KIND_COUNTS.classify} ${KIND_COUNTS.classify === 1 ? "print" : "prints"} to classify`,
-      KIND_COUNTS.minutiae && `${KIND_COUNTS.minutiae} minutiae ${KIND_COUNTS.minutiae === 1 ? "question" : "questions"}`,
+      [howMany("classify"), "print to classify", "prints to classify"],
+      [howMany("minutiae"), "minutiae question", "minutiae questions"],
+      [howMany("compare"), "comparison", "comparisons"],
     ]
-      .filter(Boolean)
-      .join(" and "),
+      .filter(([n]) => n)
+      .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+      .join(", ")
+      .replace(/, ([^,]*)$/, " and $1"),
   );
 </script>
 
@@ -207,6 +225,20 @@
           {print}
           answer={attempt.answers[current] as ClassifyAnswer}
           result={results[current] as ClassifyResult | null}
+          position={`QUESTION ${current + 1} OF ${questions.length}`}
+          solved={solved(current)}
+          hasNext={current < questions.length - 1}
+          onedit={edited}
+          oncheck={check}
+          onnext={() => go(current + 1)}
+        />
+      {:else if question.kind === "compare"}
+        <CompareQuestion
+          {question}
+          prints={questionPrints}
+          answer={attempt.answers[current] as CompareAnswer}
+          result={results[current] as CompareResult | null}
+          threshold={activity.matchThreshold}
           position={`QUESTION ${current + 1} OF ${questions.length}`}
           solved={solved(current)}
           hasNext={current < questions.length - 1}
