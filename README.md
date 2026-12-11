@@ -7,8 +7,8 @@ to each one:
 | Address | Who it's for | What it is |
 | --- | --- | --- |
 | `/evidence-room` | Students | **Evidence Room.** Pick a crime scene, find every piece of evidence in it, and choose how to package each item. The clock then jumps forward 24 and 72 hours so you can see what your choices did to it. At the end you get an integrity report you can print or save as a PDF and hand in. |
-| `/fingerprint-lab` | Students | **Fingerprint Lab** (coming soon). Classify prints, find minutiae, and compare crime scene prints with suspects. |
-| `/fingerprint-generator` | Teachers | **Fingerprint Generator.** Make fingerprint images of any loop, whorl or arch, Classic or Magnified, with answer keys. Fingerprint Lab activities are coming. |
+| `/fingerprint-lab` | Students | **Fingerprint Lab.** Opens an activity from a teacher's student link: classify each print, mark its cores and deltas, and count ridges, checking answers as you go. |
+| `/fingerprint-generator` | Teachers | **Fingerprint Generator.** Make fingerprint images of any loop, whorl or arch, Classic or Magnified, with answer keys. Build a Fingerprint Lab activity and share it as one student link (the whole activity is packed into the link, see `src/lib/fingerprint-lab/link.ts`). |
 
 There is no database and no sign-in. Everything a student sees comes from files
 in this repository.

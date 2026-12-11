@@ -1,0 +1,230 @@
+/*
+ * The fingerprint tools use a "lab bench" look: a pale work surface with
+ * instrument-style labels, under the same top bar, fonts and accent colour as
+ * the rest of the site. Everything is scoped under .bench.
+ */
+.bench {
+  padding: clamp(28px, 4vw, 56px) clamp(20px, 5vw, 64px) 72px;
+  color: var(--ink);
+  background:
+    linear-gradient(#0000000a 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, #0000000a 1px, transparent 1px) 0 0 / 28px 28px,
+    #eef0ea;
+}
+
+.bench .bench-heading,
+.bench .workspace {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.bench .bench-heading {
+  margin-bottom: 32px;
+}
+
+.bench .bench-heading .eyebrow {
+  color: #5d6b60;
+}
+
+.bench h1 {
+  margin-bottom: 12px;
+  font: 800 clamp(40px, 6vw, 64px) / 0.9 var(--display);
+  letter-spacing: -0.02em;
+}
+
+.bench .lead {
+  max-width: 620px;
+  color: #3a433c;
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+.bench .workspace {
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.bench .controls,
+.bench .specimen {
+  background: #fff;
+  border: 1px solid #c9cec5;
+  box-shadow: 0 1px 0 #0000000d, 0 10px 24px -18px #0000004d;
+}
+
+.bench .controls {
+  padding: 22px;
+}
+
+.bench fieldset {
+  margin: 0 0 22px;
+  padding: 0;
+  border: 0;
+}
+
+.bench legend,
+.bench .specimen-label {
+  font: 600 10px var(--mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.bench legend {
+  margin-bottom: 10px;
+  color: #5d6b60;
+}
+
+.bench .choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 5px;
+  border: 1px solid #d5d9d1;
+  font: 600 17px var(--display);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.bench .choice:has(input:checked) {
+  border-color: var(--ink);
+  background: #f4f8dc;
+  box-shadow: inset 3px 0 0 var(--acid);
+}
+
+.bench .choice small {
+  display: block;
+  color: #5d6b60;
+  font: 400 13px var(--serif);
+  letter-spacing: 0;
+}
+
+.bench .toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  font: 600 17px var(--display);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.bench .toggle small {
+  color: #5d6b60;
+  font: 400 13px var(--serif);
+  letter-spacing: 0;
+}
+
+.bench fieldset .toggle {
+  margin-bottom: 8px;
+}
+
+.bench .toggle:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bench .toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ink);
+}
+
+.bench .choice input {
+  accent-color: var(--ink);
+}
+
+.bench .actions {
+  display: grid;
+  gap: 10px;
+}
+
+.bench .bench-button {
+  color: var(--ink);
+  border-color: #9aa29b;
+}
+
+.bench .bench-button:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.bench .bench-button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.bench .primary-button {
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.bench .note {
+  margin: 10px 0 0;
+  color: #5d6b60;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.bench .specimen-label {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #d5d9d1;
+  color: #5d6b60;
+}
+
+.bench .specimen-label strong {
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.bench .seed {
+  margin-left: auto;
+}
+
+.bench .plate {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+}
+
+.bench .plate canvas {
+  display: block;
+  width: min(100%, 420px);
+  height: auto;
+  transition: opacity 0.2s ease;
+}
+
+.bench .plate canvas.faded {
+  opacity: 0.35;
+}
+
+.bench .working {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  padding: 8px 14px;
+  color: var(--paper);
+  background: var(--ink);
+  font: 600 11px var(--mono);
+  letter-spacing: 0.1em;
+  transform: translate(-50%, -50%);
+}
+
+@media (max-width: 760px) {
+  .bench .workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bench .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

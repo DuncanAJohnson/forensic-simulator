@@ -1,5 +1,7 @@
 <script lang="ts">
   import TopBar from "#lib/components/TopBar.svelte";
+  import "#lib/fingerprints/bench.css";
+  import GeneratorTabs from "#lib/fingerprints/GeneratorTabs.svelte";
   import {
     defaultCloseUpCenter,
     downloadPrint,
@@ -138,6 +140,8 @@
     </p>
   </header>
 
+  <GeneratorTabs />
+
   <div class="workspace">
     <section class="controls" aria-label="Print settings">
       <fieldset>
@@ -250,108 +254,6 @@
 </main>
 
 <style>
-  /*
-   * The fingerprint tools use a "lab bench" look: a pale work surface with
-   * instrument-style labels, under the same top bar, fonts and accent colour
-   * as the rest of the site.
-   */
-  .bench {
-    padding: clamp(28px, 4vw, 56px) clamp(20px, 5vw, 64px) 72px;
-    color: var(--ink);
-    background:
-      linear-gradient(#0000000a 1px, transparent 1px) 0 0 / 28px 28px,
-      linear-gradient(90deg, #0000000a 1px, transparent 1px) 0 0 / 28px 28px,
-      #eef0ea;
-  }
-
-  .bench-heading,
-  .workspace {
-    max-width: 1080px;
-    margin: 0 auto;
-  }
-
-  .bench-heading {
-    margin-bottom: 32px;
-  }
-
-  .bench-heading .eyebrow {
-    color: #5d6b60;
-  }
-
-  h1 {
-    margin-bottom: 12px;
-    font: 800 clamp(40px, 6vw, 64px) / 0.9 var(--display);
-    letter-spacing: -0.02em;
-  }
-
-  .lead {
-    max-width: 620px;
-    color: #3a433c;
-    font-size: 17px;
-    line-height: 1.55;
-  }
-
-  .workspace {
-    display: grid;
-    grid-template-columns: minmax(240px, 300px) 1fr;
-    gap: 28px;
-    align-items: start;
-  }
-
-  .controls,
-  .specimen {
-    background: #fff;
-    border: 1px solid #c9cec5;
-    box-shadow: 0 1px 0 #0000000d, 0 10px 24px -18px #0000004d;
-  }
-
-  .controls {
-    padding: 22px;
-  }
-
-  fieldset {
-    margin: 0 0 22px;
-    padding: 0;
-    border: 0;
-  }
-
-  legend,
-  .specimen-label {
-    font: 600 10px var(--mono);
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-  }
-
-  legend {
-    margin-bottom: 10px;
-    color: #5d6b60;
-  }
-
-  .choice {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 12px;
-    margin-bottom: 5px;
-    border: 1px solid #d5d9d1;
-    font: 600 17px var(--display);
-    letter-spacing: 0.02em;
-    cursor: pointer;
-  }
-
-  .choice:has(input:checked) {
-    border-color: var(--ink);
-    background: #f4f8dc;
-    box-shadow: inset 3px 0 0 var(--acid);
-  }
-
-  .choice small {
-    display: block;
-    color: #5d6b60;
-    font: 400 13px var(--serif);
-    letter-spacing: 0;
-  }
-
   .locator {
     display: block;
     width: 160px;
@@ -375,127 +277,7 @@
     accent-color: var(--ink);
   }
 
-  .toggle {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 18px;
-    font: 600 17px var(--display);
-    letter-spacing: 0.02em;
-    cursor: pointer;
-  }
-
-  .toggle small {
-    color: #5d6b60;
-    font: 400 13px var(--serif);
-    letter-spacing: 0;
-  }
-
-  fieldset .toggle {
-    margin-bottom: 8px;
-  }
-
-  .toggle:has(input:disabled) {
-    opacity: 0.5;
-    cursor: default;
-  }
-
-  .toggle input {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--ink);
-  }
-
-  .choice input {
-    accent-color: var(--ink);
-  }
-
-  .actions {
-    display: grid;
-    gap: 10px;
-  }
-
-  .bench-button {
-    color: var(--ink);
-    border-color: #9aa29b;
-  }
-
-  .bench-button:hover:not(:disabled) {
-    border-color: var(--ink);
-  }
-
-  .bench-button:disabled {
-    opacity: 0.5;
-    cursor: wait;
-  }
-
-  .primary-button {
-    box-shadow: 4px 4px 0 var(--ink);
-  }
-
-  .note {
-    margin: 10px 0 0;
-    color: #5d6b60;
-    font-size: 14px;
-    line-height: 1.45;
-  }
-
-  .specimen-label {
-    display: flex;
-    align-items: baseline;
-    gap: 14px;
-    padding: 12px 18px;
-    border-bottom: 1px solid #d5d9d1;
-    color: #5d6b60;
-  }
-
-  .specimen-label strong {
-    color: var(--ink);
-    font-size: 12px;
-  }
-
-  .seed {
-    margin-left: auto;
-  }
-
-  .plate {
-    position: relative;
-    display: flex;
-    justify-content: center;
-    padding: 24px;
-  }
-
-  .plate canvas {
-    display: block;
-    width: min(100%, 420px);
-    height: auto;
-    transition: opacity 0.2s ease;
-  }
-
   .plate canvas.square {
     width: min(100%, 520px);
-  }
-
-  .plate canvas.faded {
-    opacity: 0.35;
-  }
-
-  .working {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    margin: 0;
-    padding: 8px 14px;
-    color: var(--paper);
-    background: var(--ink);
-    font: 600 11px var(--mono);
-    letter-spacing: 0.1em;
-    transform: translate(-50%, -50%);
-  }
-
-  @media (max-width: 760px) {
-    .workspace {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import type { Activity } from "./activity.ts";
+import { decodeActivity, encodeActivity, studentLink } from "./link.ts";
+
+const activity: Activity = {
+  title: "Period 3: Pattern types 🔍",
+  matchThreshold: 8,
+  questions: [
+    { kind: "classify", print: { seed: 1, settings: { subtype: "left-loop" } } },
+    {
+      kind: "classify",
+      print: { seed: 2147483647, settings: { subtype: "tented-arch", condition: { partial: true, rotated: true } } },
+    },
+    {
+      kind: "classify",
+      print: { seed: 90210, settings: { subtype: "double-loop-whorl", condition: { smudged: true } } },
+    },
+  ],
+};
+
+describe("student links", () => {
+  it("rebuilds the activity exactly", () => {
+    expect(decodeActivity(encodeActivity(activity))).toEqual(activity);
+  });
+
+  it("treats a clean print and an empty condition the same", () => {
+    const clean = { ...activity, questions: [activity.questions[0]] };
+    const empty: Activity = {
+      ...clean,
+      questions: [{ kind: "classify", print: { seed: 1, settings: { subtype: "left-loop", condition: {} } } }],
+    };
+    expect(encodeActivity(empty)).toBe(encodeActivity(clean));
+  });
+
+  // Links already shared with students must keep opening, forever. If this
+  // fails, the format changed: add a new version instead of changing this one.
+  it("still opens a version 1 link", () => {
+    const shared = "ATigyuTS3shAZnRAoMLo6Mrk3EDo8uDK5kHhPykagMAAAAAQB_____1AABYGKIA";
+    expect(decodeActivity(shared)).toEqual(activity);
+  });
+
+  it("keeps the link short", () => {
+    const long: Activity = {
+      title: "Unit 4 review",
+      matchThreshold: 8,
+      questions: Array.from({ length: 20 }, (_, i) => ({
+        kind: "classify" as const,
+        print: { seed: 1_000_000_000 + i, settings: { subtype: "plain-whorl" as const } },
+      })),
+    };
+    expect(studentLink("https://forensicsimulator.com", long).length).toBeLessThan(250);
+  });
+
+  it("puts the activity after the # of the Fingerprint Lab address", () => {
+    expect(studentLink("https://forensicsimulator.com", activity)).toBe(
+      `https://forensicsimulator.com/fingerprint-lab#${encodeActivity(activity)}`,
+    );
+  });
+
+  it.each([
+    ["nothing", ""],
+    ["text that isn't base64url", "not a link!"],
+    ["a link cut short", encodeActivity(activity).slice(0, 20)],
+    ["a newer version", "Bw" + encodeActivity(activity).slice(2)],
+  ])("refuses %s", (_, text) => {
+    expect(decodeActivity(text)).toBeNull();
+  });
+
+  it("refuses to make a link with no questions or too long a title", () => {
+    expect(() => encodeActivity({ ...activity, questions: [] })).toThrow();
+    expect(() => encodeActivity({ ...activity, title: "x".repeat(200) })).toThrow();
+  });
+});
