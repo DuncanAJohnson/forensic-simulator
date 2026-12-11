@@ -44,7 +44,11 @@ seed always gives exactly the same print:
 3. **Answer key** (`minutiae.ts`, `ridgeCount.ts`): ridges are thinned to
    lines and traced to find and name every minutia, and the ridges between
    each core and delta are counted.
-4. **Image** (`render.ts`): ridges are inked onto a fingertip shape.
+4. **Condition** (`condition.ts`): a messy print can be rotated, cut to a
+   partial print or smudged. Cores, deltas and the lines ridges are counted
+   along always stay in clear view, and minutiae that can't be seen are left
+   out of the answer key.
+5. **Image** (`render.ts`): ridges are inked onto a fingertip shape.
 
 The tests in `src/lib/fingerprints/` check the minutiae finder and ridge counter
 on small hand-drawn pictures, and check whole prints. One test pins a print

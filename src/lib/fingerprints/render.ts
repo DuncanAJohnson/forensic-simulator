@@ -23,7 +23,7 @@ export const wholePrint = (print: Print): Region => ({
  * when it is printed large.
  */
 export function renderInk(print: Print, region: Region, scale: number): Uint8ClampedArray<ArrayBuffer> {
-  const { width, height, ridges, ink } = print;
+  const { width, height, ridges, ink, clarity } = print;
   const outWidth = Math.round(region.width * scale);
   const outHeight = Math.round(region.height * scale);
   const pixels = new Uint8ClampedArray(outWidth * outHeight * 4);
@@ -48,7 +48,9 @@ export function renderInk(print: Print, region: Region, scale: number): Uint8Cla
       const fy = region.top + (y + 0.5) / scale - 0.5;
       const inPrint = fx >= 0 && fy >= 0 && fx <= width - 1 && fy <= height - 1;
       const ridge = Math.min(1, Math.max(0, 0.5 + sample(ridges, fx, fy) * sharpness));
-      const darkness = inPrint ? ridge * sample(ink, fx, fy) : 0;
+      // Where the print is smudged, ridges blur into an even grey.
+      const clear = sample(clarity, fx, fy);
+      const darkness = inPrint ? (ridge * clear + 0.5 * (1 - clear)) * sample(ink, fx, fy) : 0;
       const value = 255 - darkness * 240;
       const o = (y * outWidth + x) * 4;
       pixels[o] = value;

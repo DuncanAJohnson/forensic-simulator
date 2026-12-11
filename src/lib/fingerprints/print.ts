@@ -1,3 +1,4 @@
+import { cutPartial, rotate, rotationAngle, smudgesFor, type KeepClear } from "./condition.ts";
 import { smoothNoise } from "./noise.ts";
 import { archFlow, combineFlows, singularFlow, type Flow } from "./orientation.ts";
 import { between, seededRandom, type Random } from "./random.ts";
@@ -137,7 +138,10 @@ function archLayout(tented: boolean, { centerX, coreY, tilt, arch }: PatternBase
  * The fingertip's outline (1 inside, fading to 0 at a slightly wobbly edge) and
  * how much ink reached each part, which is never perfectly even.
  */
-function inkFor(random: Random): { outline: Float32Array; ink: Float32Array } {
+function inkFor(
+  random: Random,
+  toUpright?: (p: Point) => Point,
+): { outline: Float32Array; ink: Float32Array } {
   const edgeNoise = smoothNoise(random, 40);
   const pressure = smoothNoise(random, 70);
   const cx = PRINT_WIDTH / 2;
@@ -148,9 +152,11 @@ function inkFor(random: Random): { outline: Float32Array; ink: Float32Array } {
   const ink = new Float32Array(PRINT_WIDTH * PRINT_HEIGHT);
   for (let y = 0; y < PRINT_HEIGHT; y++) {
     for (let x = 0; x < PRINT_WIDTH; x++) {
+      // A rotated print is drawn by asking where each pixel was before turning.
+      const { x: ux, y: uy } = toUpright ? toUpright({ x, y }) : { x, y };
       // A rounded-rectangle shape, like a rolled fingertip.
-      const shape = Math.pow(Math.abs((x - cx) / rx), 2.4) + Math.pow(Math.abs((y - cy) / ry), 2.4);
-      const edge = 1 + edgeNoise(x, y) * 0.06;
+      const shape = Math.pow(Math.abs((ux - cx) / rx), 2.4) + Math.pow(Math.abs((uy - cy) / ry), 2.4);
+      const edge = 1 + edgeNoise(ux, uy) * 0.06;
       const fade = Math.min(1, Math.max(0, (edge - shape) / 0.09));
       outline[y * PRINT_WIDTH + x] = fade;
       ink[y * PRINT_WIDTH + x] = fade * (0.78 + 0.22 * pressure(x, y));
@@ -172,9 +178,30 @@ function ridgeCountsFor(image: RidgeImage, { cores, deltas }: Layout): AnswerKey
   });
 }
 
+/** Where to turn a rotated print around: the middle of the fingertip. */
+const TURN_CENTER = { x: PRINT_WIDTH / 2, y: PRINT_HEIGHT * 0.49 };
+
 export function generatePrint(settings: PrintSettings, seed: number): Print {
   const random = seededRandom(seed);
-  const layout = layoutFor(settings, random);
+  const condition = settings.condition ?? {};
+  // Messiness draws from its own random numbers, so a clean print comes out
+  // exactly the same as it did before conditions existed.
+  const mess = seededRandom(Math.imul(seed ^ 0x5bd1e995, 0x9e3779b1));
+
+  const upright = layoutFor(settings, random);
+  const turn = condition.rotated ? rotationAngle(mess) : 0;
+  const toUpright = turn ? (p: Point) => rotate(p, TURN_CENTER, -turn) : undefined;
+  const layout: Layout = toUpright
+    ? {
+        cores: upright.cores.map((p) => rotate(p, TURN_CENTER, turn)),
+        deltas: upright.deltas.map((p) => rotate(p, TURN_CENTER, turn)),
+        flow: (x, y) => {
+          const p = toUpright({ x, y });
+          return upright.flow(p.x, p.y) + turn;
+        },
+      }
+    : upright;
+
   const wobble = smoothNoise(random, 90);
   const direction: Flow = (x, y) => layout.flow(x, y) + wobble(x, y) * 0.12;
   const field = growRidges({
@@ -184,33 +211,43 @@ export function generatePrint(settings: PrintSettings, seed: number): Print {
     random,
     direction,
   });
-  const { outline, ink } = inkFor(random);
+  const { outline, ink } = inkFor(random, toUpright);
 
   const image: RidgeImage = {
     width: PRINT_WIDTH,
     height: PRINT_HEIGHT,
     isRidge: Uint8Array.from(field.values, (v) => (v > 0 ? 1 : 0)),
   };
+  const ridgeCounts = ridgeCountsFor(image, layout);
 
-  // Only trust minutiae well inside the outline: near the edge of a print,
-  // ridges stop because the ink does, not because the ridge ends.
-  const outlineAt = (x: number, y: number) => {
+  const keep: KeepClear = {
+    points: [...layout.cores, ...layout.deltas],
+    lines: ridgeCounts.map(({ core, delta }) => [core, delta]),
+  };
+  if (condition.partial) cutPartial(PRINT_WIDTH, PRINT_HEIGHT, outline, ink, keep, mess);
+  const clarity = condition.smudged
+    ? smudgesFor(PRINT_WIDTH, PRINT_HEIGHT, outline, keep, mess)
+    : new Float32Array(PRINT_WIDTH * PRINT_HEIGHT).fill(1);
+
+  // Only trust minutiae well inside the outline and clear of smudges: near the
+  // edge of a print, ridges stop because the ink does, not because the ridge
+  // ends, and in a smudge nobody can tell.
+  const clearAt = (x: number, y: number) => {
     const px = Math.round(x);
     const py = Math.round(y);
-    if (px < 0 || py < 0 || px >= PRINT_WIDTH || py >= PRINT_HEIGHT) return 0;
-    return outline[py * PRINT_WIDTH + px];
+    if (px < 0 || py < 0 || px >= PRINT_WIDTH || py >= PRINT_HEIGHT) return false;
+    const i = py * PRINT_WIDTH + px;
+    return outline[i] > 0.6 && clarity[i] > 0.9;
   };
   const reach = RIDGE_PERIOD * 1.5;
   const isInside = (x: number, y: number) =>
-    [[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]].every(
-      ([dx, dy]) => outlineAt(x + dx, y + dy) > 0.6,
-    );
+    [[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]].every(([dx, dy]) => clearAt(x + dx, y + dy));
 
   const answerKey: AnswerKey = {
     subtype: settings.subtype,
     cores: layout.cores,
     deltas: layout.deltas,
-    ridgeCounts: ridgeCountsFor(image, layout),
+    ridgeCounts,
     minutiae: findMinutiae(image, { period: RIDGE_PERIOD, isInside }),
   };
 
@@ -222,6 +259,7 @@ export function generatePrint(settings: PrintSettings, seed: number): Print {
     ridges: field.values,
     outline,
     ink,
+    clarity,
     answerKey,
   };
 }

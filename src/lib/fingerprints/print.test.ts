@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { generatePrint } from "./print.ts";
 import { RIDGE_PERIOD } from "./print.ts";
-import type { MinutiaKind, PatternSubtype, Point } from "./types.ts";
+import type { Condition, MinutiaKind, PatternSubtype, Point, Print } from "./types.ts";
 
 const KINDS: MinutiaKind[] = [
   "ridge-ending", "bifurcation", "double-bifurcation", "trifurcation",
@@ -132,5 +132,94 @@ describe("generatePrint", () => {
       expect(count).toBeGreaterThanOrEqual(3);
       expect(count).toBeLessThanOrEqual(20);
     }
+  });
+
+  describe("condition", () => {
+    const CONDITIONS: Condition[] = [
+      { partial: true },
+      { smudged: true },
+      { rotated: true },
+      { partial: true, smudged: true, rotated: true },
+    ];
+    const PATTERNS: PatternSubtype[] = ["right-loop", "plain-whorl", "double-loop-whorl", "tented-arch"];
+    const CASES = CONDITIONS.flatMap((condition, i) =>
+      PATTERNS.map((subtype, j) => [JSON.stringify(condition), subtype, 300 + i * 10 + j] as const),
+    );
+
+    const at = (field: Float32Array, print: Print, p: Point) =>
+      field[Math.round(p.y) * print.width + Math.round(p.x)];
+    // Can a student see this point clearly: inside the print and not smudged?
+    const clear = (print: Print, p: Point) =>
+      p.x >= 0 && p.y >= 0 && p.x < print.width && p.y < print.height &&
+      at(print.outline, print, p) > 0.9 && at(print.clarity, print, p) > 0.9;
+
+    it("leaves a clean print exactly as it was", () => {
+      const clean = generatePrint({ subtype: "left-loop" }, 1);
+      const alsoClean = generatePrint({ subtype: "left-loop", condition: {} }, 1);
+      expect(alsoClean.ridges).toEqual(clean.ridges);
+      expect(alsoClean.answerKey).toEqual(clean.answerKey);
+    });
+
+    it.each(CASES)("keeps every core, delta and ridge count line in view (%s %s, seed %i)", (condition, subtype, seed) => {
+      const print = generatePrint({ subtype, condition: JSON.parse(condition) }, seed);
+      const { cores, deltas, ridgeCounts } = print.answerKey;
+      // A ridge or two around each landmark must show too, or it can't be recognised.
+      const around = (p: Point) =>
+        [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({
+          x: p.x + dx * RIDGE_PERIOD * 2,
+          y: p.y + dy * RIDGE_PERIOD * 2,
+        }));
+      for (const landmark of [...cores, ...deltas]) {
+        for (const p of around(landmark)) expect(clear(print, p)).toBe(true);
+      }
+      for (const { core, delta } of ridgeCounts) {
+        for (let t = 0; t <= 1; t += 0.05) {
+          expect(clear(print, { x: core.x + (delta.x - core.x) * t, y: core.y + (delta.y - core.y) * t })).toBe(true);
+        }
+      }
+    });
+
+    it.each(CASES)("only lists minutiae a student can see (%s %s, seed %i)", (condition, subtype, seed) => {
+      const print = generatePrint({ subtype, condition: JSON.parse(condition) }, seed);
+      expect(print.answerKey.minutiae.length).toBeGreaterThanOrEqual(10);
+      for (const minutia of print.answerKey.minutiae) expect(clear(print, minutia.at)).toBe(true);
+    });
+
+    const visibleArea = (print: Print) => print.outline.reduce((sum, v) => sum + v, 0);
+
+    it.each([401, 402, 403, 404])("cuts away a good part of a partial print (seed %i)", (seed) => {
+      const clean = generatePrint({ subtype: "left-loop" }, seed);
+      const partial = generatePrint({ subtype: "left-loop", condition: { partial: true } }, seed);
+      expect(visibleArea(partial) / visibleArea(clean)).toBeLessThan(0.85);
+      expect(visibleArea(partial) / visibleArea(clean)).toBeGreaterThan(0.35);
+    });
+
+    it.each([411, 412, 413, 414])("smudges part of a smudged print (seed %i)", (seed) => {
+      const print = generatePrint({ subtype: "plain-whorl", condition: { smudged: true } }, seed);
+      const smudged = print.clarity.filter((v, i) => v < 0.5 && print.outline[i] > 0.9).length;
+      expect(smudged / visibleArea(print)).toBeGreaterThan(0.04);
+      const clean = generatePrint({ subtype: "plain-whorl" }, seed);
+      expect(clean.clarity.every((v) => v === 1)).toBe(true);
+    });
+
+    it.each([421, 422, 423, 424])("turns a rotated print without changing its shape (seed %i)", (seed) => {
+      const clean = generatePrint({ subtype: "left-loop" }, seed).answerKey;
+      const rotated = generatePrint({ subtype: "left-loop", condition: { rotated: true } }, seed).answerKey;
+      const arm = (key: typeof clean) => ({ x: key.deltas[0].x - key.cores[0].x, y: key.deltas[0].y - key.cores[0].y });
+      const [a, b] = [arm(clean), arm(rotated)];
+      expect(Math.hypot(b.x, b.y)).toBeCloseTo(Math.hypot(a.x, a.y), 6);
+      const turn = Math.abs(Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)) * (180 / Math.PI);
+      expect(turn).toBeGreaterThanOrEqual(10);
+      expect(turn).toBeLessThanOrEqual(40);
+    });
+
+    it("rebuilds a messy print exactly from its seed and settings", () => {
+      const settings = { subtype: "central-pocket-loop-whorl" as const, condition: { partial: true, smudged: true, rotated: true } };
+      const a = generatePrint(settings, 77);
+      const b = generatePrint(settings, 77);
+      expect(b.ridges).toEqual(a.ridges);
+      expect(b.clarity).toEqual(a.clarity);
+      expect(b.answerKey).toEqual(a.answerKey);
+    });
   });
 });

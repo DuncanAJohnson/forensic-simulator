@@ -53,8 +53,21 @@ export interface AnswerKey {
 }
 
 /** What a teacher chooses for a print. The seed fills in everything else. */
+/**
+ * How messy a print is. A clean print is a whole, upright inked fingertip; a
+ * print lifted from a crime scene may be partial, smudged or rotated, in any
+ * combination.
+ */
+export interface Condition {
+  partial?: boolean;
+  smudged?: boolean;
+  rotated?: boolean;
+}
+
 export interface PrintSettings {
   subtype: PatternSubtype;
+  /** Leave out for a clean print. */
+  condition?: Condition;
 }
 
 export interface Print {
@@ -68,5 +81,7 @@ export interface Print {
   outline: Float32Array;
   /** How much ink reached each pixel, 0 to 1: the outline with uneven pressure. */
   ink: Float32Array;
+  /** How clearly the ridges show, 0 to 1: below 1 where the print is smudged. */
+  clarity: Float32Array;
   answerKey: AnswerKey;
 }

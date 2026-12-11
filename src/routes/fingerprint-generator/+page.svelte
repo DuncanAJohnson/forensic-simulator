@@ -12,7 +12,7 @@
   import { SUBTYPE_NAMES } from "#lib/fingerprints/names.ts";
   import { newSeed } from "#lib/fingerprints/random.ts";
   import { wholePrint } from "#lib/fingerprints/render.ts";
-  import type { PatternSubtype, Point, Print } from "#lib/fingerprints/types.ts";
+  import type { Condition, PatternSubtype, Point, Print } from "#lib/fingerprints/types.ts";
 
   const description =
     "Make realistic fingerprint images of any pattern type, with answer keys, for your own forensic science worksheets.";
@@ -25,6 +25,23 @@
   let seed = $state(0);
   // "Random" picks the pattern from the seed, so each new print can be any of them.
   const subtype = $derived(choice === "random" ? SUBTYPES[seed % SUBTYPES.length] : choice);
+
+  const MESSES = [
+    ["partial", "Partial", "part of the print is missing"],
+    ["smudged", "Smudged", "some ridges are smeared"],
+    ["rotated", "Rotated", "the print is turned"],
+  ] as const;
+  let chosenCondition = $state<Condition>({ partial: false, smudged: false, rotated: false });
+  let randomCondition = $state(false);
+  // A random condition also comes from the seed: any mix, including clean.
+  const condition = $derived<Condition>(
+    randomCondition
+      ? { partial: ((seed >>> 3) & 1) === 1, smudged: ((seed >>> 4) & 1) === 1, rotated: ((seed >>> 5) & 1) === 1 }
+      : chosenCondition,
+  );
+  const conditionLabel = $derived(
+    MESSES.filter(([key]) => condition[key]).map(([, name]) => name.toUpperCase()).join(" · ") || "CLEAN",
+  );
   let style = $state<ImageStyle>("classic");
   let answers = $state(false);
   let closeUp = $state<Point>({ x: 0, y: 0 });
@@ -46,7 +63,7 @@
   $effect(() => {
     if (!seed) return;
     const request = ++latest;
-    const settings = { subtype };
+    const settings = { subtype, condition: $state.snapshot(condition) };
     busy = true;
     failed = false;
     makePrint(settings, seed)
@@ -134,6 +151,21 @@
       </fieldset>
 
       <fieldset>
+        <legend>Condition</legend>
+        <p class="note">Leave these off for a clean inked print. Cores and deltas always stay in view.</p>
+        {#each MESSES as [key, name, hint] (key)}
+          <label class="toggle">
+            <input type="checkbox" bind:checked={chosenCondition[key]} disabled={randomCondition} />
+            <span>{name} <small>{hint}</small></span>
+          </label>
+        {/each}
+        <label class="toggle">
+          <input type="checkbox" bind:checked={randomCondition} onchange={() => (seed = newSeed())} />
+          <span>Random condition</span>
+        </label>
+      </fieldset>
+
+      <fieldset>
         <legend>Image</legend>
         <label class="choice">
           <input type="radio" name="style" value="classic" bind:group={style} />
@@ -200,6 +232,7 @@
       <div class="specimen-label">
         <span>SPECIMEN</span>
         <strong>{SUBTYPE_NAMES[subtype].toUpperCase()}</strong>
+        <span class="condition">{conditionLabel}</span>
         {#if seed}<span class="seed">No. {seed}</span>{/if}
       </div>
       <div class="plate" aria-busy={busy}>
@@ -350,6 +383,21 @@
     font: 600 17px var(--display);
     letter-spacing: 0.02em;
     cursor: pointer;
+  }
+
+  .toggle small {
+    color: #5d6b60;
+    font: 400 13px var(--serif);
+    letter-spacing: 0;
+  }
+
+  fieldset .toggle {
+    margin-bottom: 8px;
+  }
+
+  .toggle:has(input:disabled) {
+    opacity: 0.5;
+    cursor: default;
   }
 
   .toggle input {

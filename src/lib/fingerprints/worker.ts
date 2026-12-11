@@ -9,5 +9,5 @@ import type { PrintSettings } from "./types.ts";
 self.onmessage = (event: MessageEvent<{ id: number; settings: PrintSettings; seed: number }>) => {
   const { id, settings, seed } = event.data;
   const print = generatePrint(settings, seed);
-  self.postMessage({ id, print }, [print.ridges.buffer, print.outline.buffer, print.ink.buffer]);
+  self.postMessage({ id, print }, [print.ridges.buffer, print.outline.buffer, print.ink.buffer, print.clarity.buffer]);
 };
