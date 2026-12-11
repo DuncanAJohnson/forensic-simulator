@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import TopBar from "#lib/components/TopBar.svelte";
   import {
     DEFAULT_MATCH_THRESHOLD,
@@ -8,6 +9,16 @@
     type PrintRef,
   } from "#lib/fingerprint-lab/activity.ts";
   import { studentLink } from "#lib/fingerprint-lab/link.ts";
+  import {
+    backupFileName,
+    deleteActivity,
+    loadActivities,
+    makeBackup,
+    mergeBackup,
+    readBackup,
+    saveActivity,
+    type SavedActivity,
+  } from "#lib/fingerprint-lab/savedActivities.ts";
   import "#lib/fingerprints/bench.css";
   import GeneratorTabs from "#lib/fingerprints/GeneratorTabs.svelte";
   import { makePrint } from "#lib/fingerprints/makePrint.ts";
@@ -44,10 +55,42 @@
 
   let title = $state("");
   let questions = $state<Draft[]>([]);
-  // Seeds are random, so the first questions are made in the browser, not
-  // baked into the prebuilt page.
+  /** The saved activity being edited, or null for a new one not saved yet. */
+  let savedId = $state<string | null>(null);
+  let saved = $state<SavedActivity[]>([]);
+  /** The link as it was opened, so an untouched new activity isn't saved. */
+  let baseline: string | null = null;
+
+  function newActivity() {
+    title = "";
+    questions = [draft("left-loop"), draft("plain-whorl"), draft("tented-arch")];
+    savedId = null;
+    baseline = null;
+  }
+
+  function openSaved({ id, activity: opened }: SavedActivity) {
+    title = opened.title;
+    questions = opened.questions.map((q) => ({
+      id: nextId++,
+      subtype: q.print.settings.subtype,
+      seed: q.print.seed,
+      condition: {
+        partial: !!q.print.settings.condition?.partial,
+        smudged: !!q.print.settings.condition?.smudged,
+        rotated: !!q.print.settings.condition?.rotated,
+      },
+    }));
+    savedId = id;
+    baseline = null;
+  }
+
+  // Seeds are random and saved activities are in this browser, so the page
+  // sets itself up once it opens, not in the prebuilt page.
   $effect(() => {
-    if (questions.length === 0) questions = [draft("left-loop"), draft("plain-whorl"), draft("tented-arch")];
+    untrack(() => {
+      saved = loadActivities(localStorage);
+      newActivity();
+    });
   });
 
   const printRef = (q: Draft): PrintRef => {
@@ -86,6 +129,63 @@
     origin && questions.length > 0 && titleBytes <= MAX_TITLE_BYTES ? studentLink(origin, activity) : "",
   );
 
+  function save() {
+    try {
+      savedId = saveActivity(localStorage, $state.snapshot(activity), savedId ?? undefined);
+      saved = loadActivities(localStorage);
+    } catch {
+      // Storage is full or blocked: the link still works, it just isn't kept here.
+    }
+  }
+
+  // Save every change, so the teacher can come back to it later.
+  $effect(() => {
+    const current = link;
+    if (!current) return;
+    untrack(() => {
+      if (baseline === null) baseline = current;
+      else if (current !== baseline || savedId !== null) save();
+    });
+  });
+
+  function remove(entry: SavedActivity) {
+    if (!confirm(`Delete "${entry.activity.title}"? Links you've already shared will keep working.`)) return;
+    deleteActivity(localStorage, entry.id);
+    saved = loadActivities(localStorage);
+    if (entry.id === savedId) newActivity();
+  }
+
+  function downloadBackup() {
+    const blob = new Blob([makeBackup(localStorage)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = backupFileName();
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  }
+
+  let restoreMessage = $state("");
+  async function restore(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const backup = readBackup(await file.text());
+    if (!backup.ok) {
+      restoreMessage = backup.error;
+      return;
+    }
+    const { added, updated } = mergeBackup(localStorage, backup.activities);
+    saved = loadActivities(localStorage);
+    restoreMessage =
+      added || updated
+        ? `Restored: ${added} added, ${updated} updated.`
+        : "Every activity in that backup is already here.";
+  }
+
+  const savedDate = (iso: string) =>
+    new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+
   function move(index: number, by: number) {
     const moved = [...questions];
     [moved[index], moved[index + by]] = [moved[index + by], moved[index]];
@@ -94,6 +194,7 @@
 
   let copied = $state(false);
   async function copyLink() {
+    if (savedId === null) save();
     await navigator.clipboard.writeText(link);
     copied = true;
     setTimeout(() => (copied = false), 2000);
@@ -137,7 +238,9 @@
         <input class="link" type="text" readonly value={link} aria-label="Student link" onfocus={(e) => e.currentTarget.select()} />
         <div class="actions">
           <button class="primary-button" onclick={copyLink}>{copied ? "COPIED ✓" : "COPY LINK"}</button>
-          <a class="secondary-button bench-button" href={link} target="_blank" rel="noopener">OPEN AS A STUDENT ↗</a>
+          <a class="secondary-button bench-button" href={link} target="_blank" rel="noopener" onclick={() => savedId === null && save()}
+            >OPEN AS A STUDENT ↗</a
+          >
         </div>
         <p class="note">
           The link changes whenever you change the activity, so copy it once you're done. Students
@@ -146,6 +249,38 @@
       {:else}
         <p class="note">Add at least one question to get a link.</p>
       {/if}
+
+      <h2 class="panel-heading">Your activities</h2>
+      {#if saved.length}
+        <ul class="saved">
+          {#each saved as entry (entry.id)}
+            <li class:current={entry.id === savedId}>
+              <button class="saved-open" onclick={() => openSaved(entry)} aria-current={entry.id === savedId ? "true" : undefined}>
+                <strong>{entry.activity.title}</strong>
+                <small>{entry.activity.questions.length} {entry.activity.questions.length === 1 ? "question" : "questions"} · {savedDate(entry.savedAt)}</small>
+              </button>
+              <button class="small-button remove" onclick={() => remove(entry)} aria-label={`Delete ${entry.activity.title}`}>✕</button>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="note">Activities you build are saved in this browser as you go.</p>
+      {/if}
+      <div class="actions">
+        <button class="secondary-button bench-button" onclick={newActivity}>+ NEW ACTIVITY</button>
+      </div>
+      <p class="note">
+        Your activities are kept only in this browser. Back them up to move them to another computer
+        or keep them safe if you clear your browsing data.
+      </p>
+      <div class="backup">
+        <button class="small-button" onclick={downloadBackup} disabled={!saved.length}>Back up</button>
+        <label class="small-button">
+          Restore
+          <input type="file" accept="application/json,.json" onchange={restore} class="sr-only" />
+        </label>
+      </div>
+      {#if restoreMessage}<p class="note" role="status">{restoreMessage}</p>{/if}
     </section>
 
     <section class="questions" aria-labelledby="questions-heading">
@@ -371,6 +506,65 @@
   .remove {
     margin-left: auto;
     color: #a3221b;
+  }
+
+  .saved {
+    display: grid;
+    gap: 6px;
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .saved li {
+    display: flex;
+    gap: 6px;
+  }
+
+  .saved-open {
+    flex: 1;
+    padding: 8px 10px;
+    color: var(--ink);
+    text-align: left;
+    border: 1px solid #d5d9d1;
+    background: #fff;
+    cursor: pointer;
+  }
+
+  .saved-open:hover {
+    border-color: var(--ink);
+  }
+
+  .saved li.current .saved-open {
+    border-color: var(--ink);
+    background: #f4f8dc;
+    box-shadow: inset 3px 0 0 var(--acid);
+  }
+
+  .saved-open strong {
+    display: block;
+    font: 600 16px var(--display);
+  }
+
+  .saved-open small {
+    color: #5d6b60;
+    font: 400 13px var(--serif);
+  }
+
+  .backup {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  label.small-button {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  label.small-button:focus-within {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
   }
 
   .add {

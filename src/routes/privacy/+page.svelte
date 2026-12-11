@@ -28,6 +28,17 @@
       Evidence Room keeps your progress through a case in the page itself: nothing is saved to your
       device, and reloading the page simply starts a fresh case.
     </p>
+    <p>
+      The Fingerprint Generator saves the activities a teacher builds in that teacher's own browser
+      (its local storage), and nowhere else. They never reach our servers. A teacher can download a
+      backup file of them and restore it on another computer; clearing the browser's site data
+      deletes them. A Fingerprint Lab activity travels entirely inside its student link.
+    </p>
+    <p>
+      In the Fingerprint Lab, a student's name and answers are saved only in their own browser, so
+      a reload doesn't lose their work. Nothing is sent to us or to their teacher: students hand in
+      the practice report they print themselves.
+    </p>
     <p class="follow-up">
       Questions or concerns? Email
       <a href="mailto:support@teacher.dev?subject=forensicsimulator%20privacy">
