@@ -13,11 +13,11 @@
   } from "#lib/fingerprint-lab/attempt.ts";
   import { decodeActivity } from "#lib/fingerprint-lab/link.ts";
   import PracticeReport from "#lib/fingerprint-lab/PracticeReport.svelte";
-  import MarkingPlate from "#lib/fingerprint-lab/MarkingPlate.svelte";
+  import MarkingPlate, { type PlateMark } from "#lib/fingerprint-lab/MarkingPlate.svelte";
   import "#lib/fingerprints/bench.css";
   import { makePrint } from "#lib/fingerprints/makePrint.ts";
   import { SUBTYPE_NAMES } from "#lib/fingerprints/names.ts";
-  import type { PatternSubtype, Print } from "#lib/fingerprints/types.ts";
+  import type { PatternSubtype, Point, Print } from "#lib/fingerprints/types.ts";
 
   const description =
     "Classify fingerprints, mark cores and deltas, and count ridges in an activity from your teacher.";
@@ -95,6 +95,50 @@
     const checked = checkClassify(print.answerKey, given);
     results[current] = checked;
     attempt = recordCheck($state.snapshot(attempt), current, given, checked);
+  }
+
+  const verdict = (right: boolean | undefined): PlateMark["verdict"] => (result ? (right ? "right" : "wrong") : null);
+  const marks = $derived<PlateMark[]>(
+    answer
+      ? [
+          ...answer.cores.map((at, i) => ({
+            at,
+            shape: "circle" as const,
+            name: "core",
+            verdict: verdict(result?.cores[i]),
+          })),
+          ...answer.deltas.map((d, i) => ({
+            at: d.at,
+            shape: "triangle" as const,
+            label: deltaName(i),
+            name: `delta ${deltaName(i)}`,
+            verdict: verdict(result?.deltas[i]?.placed),
+          })),
+        ]
+      : [],
+  );
+
+  function place(at: Point) {
+    if (!answer) return;
+    if (mode === "core") answer.cores.push(at);
+    else answer.deltas.push({ at, ridgeCount: null });
+    edited();
+  }
+
+  /** Marks are numbered cores first, then deltas, as `marks` lists them. */
+  function removeMark(index: number) {
+    if (!answer) return;
+    if (index < answer.cores.length) answer.cores.splice(index, 1);
+    else answer.deltas.splice(index - answer.cores.length, 1);
+    edited();
+  }
+
+  /** C and D switch what the keyboard crosshair marks. */
+  function plateKey(key: string) {
+    if (key === "c" || key === "C") mode = "core";
+    else if (key === "d" || key === "D") mode = "delta";
+    else return false;
+    return true;
   }
 
   function go(index: number) {
@@ -194,25 +238,21 @@
           <strong>CLASSIFY</strong>
         </div>
         <div class="tools" role="radiogroup" aria-label="What a tap marks">
-          <button role="radio" aria-checked={mode === "core"} onclick={() => (mode = "core")}>
+          <button role="radio" aria-checked={mode === "core"} onclick={() => (mode = "core")} aria-keyshortcuts="C">
             <span class="core-icon" aria-hidden="true"></span> Mark a core
           </button>
-          <button role="radio" aria-checked={mode === "delta"} onclick={() => (mode = "delta")}>
+          <button role="radio" aria-checked={mode === "delta"} onclick={() => (mode = "delta")} aria-keyshortcuts="D">
             <span class="delta-icon" aria-hidden="true">△</span> Mark a delta
           </button>
         </div>
         <div class="plate">
-          <MarkingPlate
-            {print}
-            bind:cores={attempt.answers[current].cores}
-            bind:deltas={attempt.answers[current].deltas}
-            {mode}
-            {result}
-            onchange={edited}
-          />
+          <MarkingPlate {print} {marks} placing={mode} onplace={place} onremove={removeMark} onkey={plateKey} />
           {#if !print}<p class="working" role="status">Developing the print…</p>{/if}
         </div>
-        <p class="note centered">Tap the print to add a mark. Tap a mark to take it away.</p>
+        <p class="note centered">
+          Tap the print to add a mark; tap a mark to take it away. Drag or pinch to move and zoom.
+          <span class="keys">Keyboard: arrows move the crosshair, Enter marks, C or D picks core or delta.</span>
+        </p>
       </section>
 
       <section class="controls" aria-label="Your answer">
@@ -406,6 +446,11 @@
   .plate {
     position: relative;
     padding: 18px 24px 8px;
+  }
+
+  .keys {
+    display: block;
+    font-size: 13px;
   }
 
   .specimen .note {
