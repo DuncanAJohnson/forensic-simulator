@@ -29,9 +29,13 @@
     onremove: (index: number) => void;
     /** Extra keys for the page, e.g. switching what a tap marks. Return true if used. */
     onkey?: (key: string) => boolean;
+    /** Lets the student drag mark `index` (or move it with the arrow keys once selected). */
+    onmove?: (index: number, at: Point) => void;
+    /** False to only look: the marks are the app's, not the student's. */
+    editable?: boolean;
   }
 
-  let { print, marks, placing, onplace, onremove, onkey }: Props = $props();
+  let { print, marks, placing, onplace, onremove, onkey, onmove, editable = true }: Props = $props();
 
   const WIDTH = 320;
   const HEIGHT = 400;
@@ -99,6 +103,10 @@
   function tapAt(p: Point) {
     if (!print || p.x < 0 || p.y < 0 || p.x > WIDTH || p.y > HEIGHT) return;
     const hit = markAt(p);
+    if (!editable) {
+      if (hit !== -1) announce(marks[hit].name);
+      return;
+    }
     if (hit !== -1) {
       announce(`${marks[hit].name} removed`);
       onremove(hit);
@@ -110,7 +118,8 @@
 
   // Pointers: one finger or the mouse taps or drags; two fingers pinch.
   const pointers = new Map<number, Point>();
-  let press: { start: Point; moved: boolean; pinched: boolean } | null = null;
+  /** The current press: where it started, and the mark it's dragging, if any. */
+  let press: { start: Point; moved: boolean; pinched: boolean; dragging: number } | null = null;
   let lastPinch: { distance: number; middle: Point } | null = null;
 
   function local(event: { clientX: number; clientY: number }): Point {
@@ -122,7 +131,11 @@
     if (event.pointerType === "mouse" && event.button !== 0) return;
     viewport!.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, local(event));
-    if (pointers.size === 1) press = { start: local(event), moved: false, pinched: false };
+    if (pointers.size === 1) {
+      const start = local(event);
+      const dragging = editable && onmove ? markAt(toPrint(start)) : -1;
+      press = { start, moved: false, pinched: false, dragging };
+    }
     else if (press) press.pinched = true;
     lastPinch = null;
   }
@@ -144,7 +157,9 @@
       return;
     }
     if (Math.hypot(now.x - press.start.x, now.y - press.start.y) > DRAG) press.moved = true;
-    if (press.moved) pan = clampPan({ x: pan.x + now.x - previous.x, y: pan.y + now.y - previous.y });
+    if (!press.moved) return;
+    if (press.dragging !== -1) onmove?.(press.dragging, toPrint(now));
+    else pan = clampPan({ x: pan.x + now.x - previous.x, y: pan.y + now.y - previous.y });
   }
 
   function pointerUp(event: PointerEvent) {
@@ -205,7 +220,15 @@
       ArrowDown: { x: 0, y: step },
     };
     const move = moves[event.key];
-    if (move) {
+    if (move && selected !== -1 && editable && onmove) {
+      // A selected mark moves with the arrow keys.
+      cross = {
+        x: Math.min(WIDTH, Math.max(0, cross.x + move.x)),
+        y: Math.min(HEIGHT, Math.max(0, cross.y + move.y)),
+      };
+      onmove(selected, cross);
+      follow(cross);
+    } else if (move) {
       cross = {
         x: Math.min(WIDTH, Math.max(0, cross.x + move.x)),
         y: Math.min(HEIGHT, Math.max(0, cross.y + move.y)),
@@ -215,7 +238,7 @@
     } else if (event.key === "Enter" || event.key === " ") {
       tapAt(cross);
       selected = -1;
-    } else if (event.key === "Delete" || event.key === "Backspace") {
+    } else if ((event.key === "Delete" || event.key === "Backspace") && editable) {
       const index = selected !== -1 ? selected : markAt(cross);
       if (index === -1) announce("No mark under the crosshair");
       else {
@@ -261,7 +284,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="viewport"
-    class:ready={!!print}
+    class:ready={!!print && editable}
     bind:this={viewport}
     onpointerdown={pointerDown}
     onpointermove={pointerMove}
@@ -269,7 +292,9 @@
     onpointercancel={pointerUp}
     tabindex="0"
     role="application"
-    aria-label={`The print. Tap to mark a ${placing}; tap a mark to take it away. With a keyboard: arrow keys move the crosshair (hold Shift for bigger steps), Enter marks a ${placing} or removes the mark under it, [ and ] jump between marks, Delete removes one, plus and minus zoom.`}
+    aria-label={editable
+      ? `The print. Tap to mark a ${placing}; tap a mark to take it away${onmove ? ", or drag it to move it" : ""}. With a keyboard: arrow keys move the crosshair (hold Shift for bigger steps), Enter marks a ${placing} or removes the mark under it, [ and ] jump between marks${onmove ? " and arrow keys then move the selected one" : ""}, Delete removes one, plus and minus zoom.`
+      : "The print. [ and ] jump between the circled minutiae; plus and minus zoom; arrow keys move the crosshair."}
     aria-describedby="plate-status"
     onkeydown={key}
     onfocus={() => (focused = true)}

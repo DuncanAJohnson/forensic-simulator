@@ -277,7 +277,7 @@
     accent-color: var(--ink);
   }
 
-  .plate canvas.square {
+  .plate > canvas.square {
     width: min(100%, 520px);
   }
 </style>

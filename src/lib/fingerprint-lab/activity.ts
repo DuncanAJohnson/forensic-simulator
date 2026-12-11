@@ -1,4 +1,4 @@
-import type { PrintSettings } from "#lib/fingerprints/types.ts";
+import type { MinutiaKind, PrintSettings } from "#lib/fingerprints/types.ts";
 
 /**
  * A Fingerprint Lab activity: what a teacher builds in the Fingerprint
@@ -20,7 +20,24 @@ export interface ClassifyQuestion {
   print: PrintRef;
 }
 
-export type Question = ClassifyQuestion;
+/**
+ * A Minutiae question. "name": the app circles `count` minutiae and the
+ * student names each kind. "find": the student marks and names `count`
+ * minutiae anywhere on the print.
+ */
+export interface MinutiaeQuestion {
+  kind: "minutiae";
+  style: "name" | "find";
+  count: number;
+  /** The kinds that may be circled; null for any kind. */
+  kinds: MinutiaKind[] | null;
+  print: PrintRef;
+}
+
+export type Question = ClassifyQuestion | MinutiaeQuestion;
+
+/** How many minutiae a question can ask for. */
+export const MINUTIAE_COUNT = { min: 1, max: 20 } as const;
 
 export interface Activity {
   title: string;

@@ -23,6 +23,24 @@ describe("student links", () => {
     expect(decodeActivity(encodeActivity(activity))).toEqual(activity);
   });
 
+  it("rebuilds Minutiae questions of both styles", () => {
+    const withMinutiae: Activity = {
+      ...activity,
+      questions: [
+        { kind: "minutiae", style: "name", count: 6, kinds: null, print: { seed: 5, settings: { subtype: "plain-whorl" } } },
+        {
+          kind: "minutiae",
+          style: "find",
+          count: 12,
+          kinds: ["bifurcation", "spur"],
+          print: { seed: 6, settings: { subtype: "right-loop", condition: { smudged: true } } },
+        },
+        ...activity.questions,
+      ],
+    };
+    expect(decodeActivity(encodeActivity(withMinutiae))).toEqual(withMinutiae);
+  });
+
   it("treats a clean print and an empty condition the same", () => {
     const clean = { ...activity, questions: [activity.questions[0]] };
     const empty: Activity = {
@@ -37,6 +55,23 @@ describe("student links", () => {
   it("still opens a version 1 link", () => {
     const shared = "ATigyuTS3shAZnRAoMLo6Mrk3EDo8uDK5kHhPykagMAAAAAQB_____1AABYGKIA";
     expect(decodeActivity(shared)).toEqual(activity);
+  });
+
+  it("still opens a version 1 link with Minutiae questions", () => {
+    expect(decodeActivity("ARCa0tzq6NLCyoCIwAAAAACoGxAgAAABig")).toEqual({
+      title: "Minutiae",
+      matchThreshold: 8,
+      questions: [
+        { kind: "minutiae", style: "name", count: 6, kinds: null, print: { seed: 5, settings: { subtype: "plain-whorl" } } },
+        {
+          kind: "minutiae",
+          style: "find",
+          count: 12,
+          kinds: ["bifurcation", "spur"],
+          print: { seed: 6, settings: { subtype: "right-loop", condition: { smudged: true } } },
+        },
+      ],
+    });
   });
 
   it("keeps the link short", () => {

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { SUBTYPE_NAMES } from "#lib/fingerprints/names.ts";
+  import { MINUTIA_NAMES, SUBTYPE_NAMES } from "#lib/fingerprints/names.ts";
   import type { Activity } from "./activity.ts";
   import type { Attempt, QuestionWork } from "./attempt.ts";
-  import { deltaName } from "./classify.ts";
+  import { deltaName, type ClassifyAnswer, type ClassifyResult } from "./classify.ts";
+  import type { MinutiaeAnswer, MinutiaeResult } from "./minutiae.ts";
 
   interface Props {
     activity: Activity;
@@ -27,9 +28,22 @@
   }
 
   /** The first wrong answer, line by line, each marked right or wrong. */
-  function wrongLines(work: QuestionWork) {
+  function wrongLines(work: QuestionWork, index: number) {
     if (!work.firstWrong) return [];
-    const { answer, result } = work.firstWrong;
+    const question = activity.questions[index];
+    if (question.kind === "minutiae") {
+      const answer = work.firstWrong.answer as MinutiaeAnswer;
+      const result = work.firstWrong.result as MinutiaeResult;
+      const named = (kind: string | null) => (kind ? MINUTIA_NAMES[kind as keyof typeof MINUTIA_NAMES] : "no name");
+      if (question.style === "name")
+        return (result.names ?? []).map((ok, i) => ({ ok, text: `Circle ${i + 1}: ${named(answer.names[i])}` }));
+      return [
+        ...answer.marks.map((m, i) => ({ ok: !!result.marks?.[i], text: `Mark ${i + 1}: ${named(m.kind)}` })),
+        { ok: (result.found ?? 0) >= question.count, text: `Found ${result.found ?? 0} of ${question.count}` },
+      ];
+    }
+    const answer = work.firstWrong.answer as ClassifyAnswer;
+    const result = work.firstWrong.result as ClassifyResult;
     const lines: { ok: boolean; text: string }[] = [];
     lines.push({
       ok: result.subtypeRight,
@@ -48,7 +62,7 @@
     if (answer.deltas.length === 0) {
       lines.push({ ok: result.missedDeltas === 0, text: "Ridge count: N/A" });
     }
-    answer.deltas.forEach((delta, i) => {
+    answer.deltas.forEach((delta: ClassifyAnswer["deltas"][number], i: number) => {
       const judged = result.deltas[i].countRight;
       lines.push({
         ok: judged === true,
@@ -76,13 +90,15 @@
       <li class="result-row">
         <div class="row-head">
           <span class="number">Q{i + 1}</span>
-          <span class="kind">{activity.questions[i].kind === "classify" ? "Classify" : ""}</span>
+          <span class="kind">
+            {#if activity.questions[i].kind === "classify"}Classify{:else if activity.questions[i].style === "name"}Minutiae: name the circled ones{:else}Minutiae: find and label{/if}
+          </span>
           <span class="status" class:good={work.solved && work.tries === 1} class:bad={!work.solved}>{status(work)}</span>
         </div>
         {#if work.firstWrong}
           <p class="first-wrong">First wrong answer:</p>
           <ul>
-            {#each wrongLines(work) as line, j (j)}
+            {#each wrongLines(work, i) as line, j (j)}
               <li class:ok={line.ok}>{line.text}</li>
             {/each}
           </ul>

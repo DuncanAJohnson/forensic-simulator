@@ -1,4 +1,4 @@
-import type { Condition, PatternSubtype } from "#lib/fingerprints/types.ts";
+import type { Condition, MinutiaKind, PatternSubtype } from "#lib/fingerprints/types.ts";
 import { MAX_QUESTIONS, MAX_TITLE_BYTES, type Activity, type PrintRef, type Question } from "./activity.ts";
 import { fromBase64Url, toBase64Url } from "./base64url.ts";
 import { BitReader, BitWriter } from "./bits.ts";
@@ -14,6 +14,9 @@ import { BitReader, BitWriter } from "./bits.ts";
  *   number of questions (6 bits)
  *   each question: its kind (3 bits, see KINDS), then
  *     classify: a print
+ *     minutiae: style (1 bit: 0 name the circled ones, 1 find and label),
+ *       how many (5 bits), which kinds may be circled (9 bits, one per
+ *       MINUTIA_KINDS; all 0 means any kind), then a print
  *   each print: seed (31 bits), pattern subtype (3 bits, see SUBTYPES),
  *     condition: partial, smudged, rotated (1 bit each)
  * It's all base64url text. Every version ever shared must keep opening.
@@ -21,7 +24,7 @@ import { BitReader, BitWriter } from "./bits.ts";
 const VERSION = 1;
 
 /** Stored by their position in these lists: append only, never reorder. */
-const KINDS: Question["kind"][] = ["classify"];
+const KINDS: Question["kind"][] = ["classify", "minutiae"];
 const SUBTYPES: PatternSubtype[] = [
   "left-loop",
   "right-loop",
@@ -32,6 +35,41 @@ const SUBTYPES: PatternSubtype[] = [
   "tented-arch",
 ];
 const MESSES: (keyof Condition)[] = ["partial", "smudged", "rotated"];
+const MINUTIA_KINDS: MinutiaKind[] = [
+  "ridge-ending",
+  "bifurcation",
+  "double-bifurcation",
+  "trifurcation",
+  "short-ridge",
+  "dot",
+  "enclosure",
+  "bridge",
+  "spur",
+];
+
+function writeQuestion(writer: BitWriter, question: Question) {
+  writer.write(KINDS.indexOf(question.kind), 3);
+  if (question.kind === "minutiae") {
+    if (!Number.isInteger(question.count) || question.count < 1 || question.count > 31) throw new Error("Count out of range");
+    writer.write(question.style === "find" ? 1 : 0, 1);
+    writer.write(question.count, 5);
+    for (const kind of MINUTIA_KINDS) writer.write(question.kinds?.includes(kind) ? 1 : 0, 1);
+  }
+  writePrint(writer, question.print);
+}
+
+function readQuestion(reader: BitReader): Question {
+  const kind = KINDS[reader.read(3)];
+  if (kind === "classify") return { kind, print: readPrint(reader) };
+  if (kind === "minutiae") {
+    const style = reader.read(1) ? "find" : "name";
+    const count = reader.read(5);
+    if (count < 1) throw new Error("No minutiae");
+    const kinds = MINUTIA_KINDS.filter(() => reader.read(1) === 1);
+    return { kind, style, count, kinds: kinds.length ? kinds : null, print: readPrint(reader) };
+  }
+  throw new Error("Unknown question kind");
+}
 
 const SEED_BITS = 31;
 const encoder = new TextEncoder();
@@ -70,10 +108,7 @@ export function encodeActivity(activity: Activity): string {
   for (const byte of title) writer.write(byte, 8);
   writer.write(matchThreshold, 5);
   writer.write(questions.length, 6);
-  for (const question of questions) {
-    writer.write(KINDS.indexOf(question.kind), 3);
-    writePrint(writer, question.print);
-  }
+  for (const question of questions) writeQuestion(writer, question);
   return toBase64Url(writer.finish());
 }
 
@@ -90,11 +125,7 @@ export function decodeActivity(text: string): Activity | null {
     const count = reader.read(6);
     if (count < 1 || count > MAX_QUESTIONS || matchThreshold < 1) return null;
     const questions: Question[] = [];
-    for (let i = 0; i < count; i++) {
-      const kind = KINDS[reader.read(3)];
-      if (kind !== "classify") return null;
-      questions.push({ kind, print: readPrint(reader) });
-    }
+    for (let i = 0; i < count; i++) questions.push(readQuestion(reader));
     if (!reader.done) return null;
     return { title: decoder.decode(title), matchThreshold, questions };
   } catch {

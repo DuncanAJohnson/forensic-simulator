@@ -1,4 +1,13 @@
+import type { Question } from "./activity.ts";
 import type { ClassifyAnswer, ClassifyResult } from "./classify.ts";
+import type { MinutiaeAnswer, MinutiaeResult } from "./minutiae.ts";
+
+/** An answer to any kind of question; the question's kind says which. */
+export type Answer = ClassifyAnswer | MinutiaeAnswer;
+export type Result = ClassifyResult | MinutiaeResult;
+
+export const blankAnswer = (kind: Question["kind"]): Answer =>
+  kind === "classify" ? { subtype: null, cores: [], deltas: [] } : { names: [], marks: [] };
 
 /**
  * One student's run through one activity: their name, their answers so far,
@@ -10,28 +19,28 @@ export interface QuestionWork {
   /** Checks of a finished answer; checking an unfinished one isn't a try. */
   tries: number;
   solved: boolean;
-  firstWrong: { answer: ClassifyAnswer; result: ClassifyResult } | null;
+  firstWrong: { answer: Answer; result: Result } | null;
 }
 
 export interface Attempt {
   name: string;
   startedAt: string;
   /** The answer on screen for each question, so a reload loses nothing. */
-  answers: ClassifyAnswer[];
+  answers: Answer[];
   work: QuestionWork[];
 }
 
-export function startAttempt(name: string, questionCount: number, now = new Date()): Attempt {
+export function startAttempt(name: string, kinds: Question["kind"][], now = new Date()): Attempt {
   return {
     name,
     startedAt: now.toISOString(),
-    answers: Array.from({ length: questionCount }, () => ({ subtype: null, cores: [], deltas: [] })),
-    work: Array.from({ length: questionCount }, () => ({ tries: 0, solved: false, firstWrong: null })),
+    answers: kinds.map(blankAnswer),
+    work: kinds.map(() => ({ tries: 0, solved: false, firstWrong: null })),
   };
 }
 
 /** The attempt after the student checks question `index`. */
-export function recordCheck(attempt: Attempt, index: number, answer: ClassifyAnswer, result: ClassifyResult): Attempt {
+export function recordCheck(attempt: Attempt, index: number, answer: Answer, result: Result): Attempt {
   const work = attempt.work[index];
   if (!result.complete || work.solved) return attempt;
   const updated: QuestionWork = {

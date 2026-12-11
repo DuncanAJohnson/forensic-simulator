@@ -5,9 +5,12 @@
     DEFAULT_MATCH_THRESHOLD,
     MAX_QUESTIONS,
     MAX_TITLE_BYTES,
+    MINUTIAE_COUNT,
     type Activity,
     type PrintRef,
+    type Question,
   } from "#lib/fingerprint-lab/activity.ts";
+  import { pickCircled } from "#lib/fingerprint-lab/minutiae.ts";
   import { studentLink } from "#lib/fingerprint-lab/link.ts";
   import {
     backupFileName,
@@ -22,10 +25,10 @@
   import "#lib/fingerprints/bench.css";
   import GeneratorTabs from "#lib/fingerprints/GeneratorTabs.svelte";
   import { makePrint } from "#lib/fingerprints/makePrint.ts";
-  import { SUBTYPE_NAMES } from "#lib/fingerprints/names.ts";
+  import { MINUTIA_NAMES, SUBTYPE_NAMES } from "#lib/fingerprints/names.ts";
   import PrintCanvas from "#lib/fingerprints/PrintCanvas.svelte";
   import { newSeed } from "#lib/fingerprints/random.ts";
-  import type { Condition, PatternSubtype, Print } from "#lib/fingerprints/types.ts";
+  import type { Condition, MinutiaKind, PatternSubtype, Print } from "#lib/fingerprints/types.ts";
 
   const description =
     "Build a Fingerprint Lab activity for your class and share it with one link. No accounts, no sign-up.";
@@ -37,21 +40,40 @@
     ["rotated", "Rotated"],
   ] as const;
 
+  const MINUTIA_KINDS = Object.keys(MINUTIA_NAMES) as MinutiaKind[];
+
+  /** A question as it's being edited. Minutiae settings are kept even on Classify questions. */
   interface Draft {
     id: number;
+    kind: Question["kind"];
     subtype: PatternSubtype;
     condition: Required<Condition>;
     seed: number;
+    style: "name" | "find";
+    count: number;
+    /** Kinds that may be circled; empty means any kind. */
+    kinds: MinutiaKind[];
   }
 
   let nextId = 1;
   const randomSubtype = () => SUBTYPES[Math.floor(Math.random() * SUBTYPES.length)];
-  const draft = (subtype = randomSubtype()): Draft => ({
+  const draft = (subtype = randomSubtype(), kind: Question["kind"] = "classify"): Draft => ({
     id: nextId++,
+    kind,
     subtype,
     condition: { partial: false, smudged: false, rotated: false },
     seed: newSeed(),
+    style: "name",
+    count: 6,
+    kinds: [],
   });
+
+  function toQuestion(q: Draft): Question {
+    const print = printRef(q);
+    if (q.kind === "classify") return { kind: "classify", print };
+    const count = Math.min(MINUTIAE_COUNT.max, Math.max(MINUTIAE_COUNT.min, Math.round(q.count) || 1));
+    return { kind: "minutiae", style: q.style, count, kinds: q.kinds.length ? [...q.kinds] : null, print };
+  }
 
   let title = $state("");
   let questions = $state<Draft[]>([]);
@@ -72,6 +94,10 @@
     title = opened.title;
     questions = opened.questions.map((q) => ({
       id: nextId++,
+      kind: q.kind,
+      style: q.kind === "minutiae" ? q.style : "name",
+      count: q.kind === "minutiae" ? q.count : 6,
+      kinds: q.kind === "minutiae" ? [...(q.kinds ?? [])] : [],
       subtype: q.print.settings.subtype,
       seed: q.print.seed,
       condition: {
@@ -119,7 +145,7 @@
   const activity = $derived<Activity>({
     title: title.trim() || "Fingerprint Lab",
     matchThreshold: DEFAULT_MATCH_THRESHOLD,
-    questions: questions.map((q) => ({ kind: "classify" as const, print: printRef(q) })),
+    questions: questions.map(toQuestion),
   });
   let origin = $state("");
   $effect(() => {
@@ -182,6 +208,12 @@
         ? `Restored: ${added} added, ${updated} updated.`
         : "Every activity in that backup is already here.";
   }
+
+  /** Which minutiae the students will see circled, exactly as the Lab picks them. */
+  const circledFor = (q: Draft, print: Print) => {
+    const question = toQuestion(q);
+    return question.kind === "minutiae" ? pickCircled(print.answerKey, question.count, question.kinds, question.print.seed) : [];
+  };
 
   const savedDate = (iso: string) =>
     new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -290,6 +322,13 @@
           {@const key = printKey(printRef(question))}
           <li class="question">
             <div class="thumb">
+              {#if question.kind === "minutiae" && question.style === "name" && prints[key]}
+                <svg class="circles" viewBox="0 0 320 400" aria-hidden="true">
+                  {#each circledFor(question, prints[key]) as minutia (minutia.at.x + "," + minutia.at.y)}
+                    <circle cx={minutia.at.x} cy={minutia.at.y} r="10" />
+                  {/each}
+                </svg>
+              {/if}
               <PrintCanvas
                 print={prints[key] ?? null}
                 scale={0.6}
@@ -300,9 +339,48 @@
             <div class="question-body">
               <p class="question-title">
                 <span class="number">Q{index + 1}</span>
-                Classify
-                <small>mark the core(s) and delta(s), name the pattern, count the ridges</small>
+                {#if question.kind === "classify"}
+                  Classify
+                  <small>mark the core(s) and delta(s), name the pattern, count the ridges</small>
+                {:else}
+                  Minutiae
+                  <small>
+                    {question.style === "name" ? "name the minutiae circled on the print" : "find minutiae anywhere on the print and name them"}
+                  </small>
+                {/if}
               </p>
+              {#if question.kind === "minutiae"}
+                {@const circledCount = prints[key] ? circledFor(question, prints[key]).length : null}
+                <div class="minutiae-settings">
+                  <label class="field inline">
+                    <span>Style</span>
+                    <select bind:value={question.style}>
+                      <option value="name">Name the circled ones</option>
+                      <option value="find">Find and label</option>
+                    </select>
+                  </label>
+                  <label class="field inline">
+                    <span>How many</span>
+                    <input type="number" min={MINUTIAE_COUNT.min} max={MINUTIAE_COUNT.max} bind:value={question.count} />
+                  </label>
+                  {#if question.style === "name"}
+                    <details class="kinds">
+                      <summary>Kinds to circle: {question.kinds.length ? question.kinds.map((k) => MINUTIA_NAMES[k].toLowerCase()).join(", ") : "any"}</summary>
+                      {#each MINUTIA_KINDS as kind (kind)}
+                        <label class="toggle">
+                          <input type="checkbox" value={kind} bind:group={question.kinds} />
+                          <span>{MINUTIA_NAMES[kind]}</span>
+                        </label>
+                      {/each}
+                    </details>
+                    {#if circledCount !== null && circledCount < question.count}
+                      <p class="note warn">
+                        This print only has {circledCount} of those to circle. Try a new print or allow more kinds.
+                      </p>
+                    {/if}
+                  {/if}
+                </div>
+              {/if}
               <label class="field inline">
                 <span>Pattern</span>
                 <select bind:value={question.subtype} onchange={() => (question.seed = newSeed())}>
@@ -338,13 +416,22 @@
           </li>
         {/each}
       </ol>
-      <button
-        class="secondary-button bench-button add"
-        onclick={() => (questions = [...questions, draft()])}
-        disabled={questions.length >= MAX_QUESTIONS}
-      >
-        + ADD A CLASSIFY QUESTION
-      </button>
+      <div class="add-row">
+        <button
+          class="secondary-button bench-button"
+          onclick={() => (questions = [...questions, draft()])}
+          disabled={questions.length >= MAX_QUESTIONS}
+        >
+          + ADD A CLASSIFY QUESTION
+        </button>
+        <button
+          class="secondary-button bench-button"
+          onclick={() => (questions = [...questions, draft(randomSubtype(), "minutiae")])}
+          disabled={questions.length >= MAX_QUESTIONS}
+        >
+          + ADD A MINUTIAE QUESTION
+        </button>
+      </div>
     </section>
   </div>
 </main>
@@ -567,8 +654,48 @@
     outline-offset: 2px;
   }
 
-  .add {
+  .add-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .thumb {
+    position: relative;
+    align-self: start;
+  }
+
+  .circles {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
     width: 100%;
+    height: 100%;
+  }
+
+  .circles circle {
+    fill: none;
+    stroke: #1d5fd1;
+    stroke-width: 2.5;
+  }
+
+  .minutiae-settings {
+    display: grid;
+    gap: 8px;
+  }
+
+  .minutiae-settings .field.inline {
+    grid-template-columns: 90px 1fr;
+  }
+
+  .kinds summary {
+    font: 600 15px var(--display);
+    cursor: pointer;
+  }
+
+  .kinds .toggle {
+    margin: 6px 0 0 4px;
+    font-size: 15px;
   }
 
   @media (max-width: 760px) {
