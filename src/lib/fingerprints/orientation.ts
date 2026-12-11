@@ -41,3 +41,41 @@ export function singularFlow({ cores, deltas, tilt = 0, arch }: FlowOptions): Fl
     return angle;
   };
 }
+
+export interface ArchOptions {
+  centerX: number;
+  /** The height where the ridges rise most. */
+  peakY: number;
+  /** How far the rise spreads up and down the print. */
+  spread: number;
+  /** How wide the hump is. */
+  width: number;
+  /** How steeply ridges rise at the hump. */
+  rise: number;
+  /** A tented arch rises to a sharp point; a plain arch to a smooth wave. */
+  tented: boolean;
+}
+
+/**
+ * The flow of an arch: ridges enter on one side, rise over a hump and leave on
+ * the other side, with no core or delta. Each ridge follows the slope of a bump
+ * whose height is greatest at `peakY` and fades away above and below it.
+ */
+export function archFlow(options: ArchOptions): Flow {
+  const { centerX, peakY, spread, width, rise, tented } = options;
+  return (x, y) => {
+    const strength = rise * Math.exp(-(((y - peakY) / spread) ** 2));
+    const u = (x - centerX) / width;
+    // The slope of the bump at this point (image y runs downwards, so a rise
+    // towards the middle is a positive slope on the left).
+    const slope = tented
+      ? (u / Math.sqrt(u * u + 0.004)) * Math.exp(-Math.abs(u) * 1.6)
+      : 2 * u * Math.exp(-u * u);
+    return Math.atan(strength * slope);
+  };
+}
+
+/** Adds two flows' angles together, e.g. a pattern plus the fingertip's own arch. */
+export function combineFlows(...flows: Flow[]): Flow {
+  return (x, y) => flows.reduce((angle, flow) => angle + flow(x, y), 0);
+}

@@ -1,5 +1,5 @@
 import { smoothNoise } from "./noise.ts";
-import { singularFlow, type Flow } from "./orientation.ts";
+import { archFlow, combineFlows, singularFlow, type Flow } from "./orientation.ts";
 import { between, seededRandom, type Random } from "./random.ts";
 import { findMinutiae, type RidgeImage } from "./minutiae.ts";
 import { countRidges } from "./ridgeCount.ts";
@@ -13,6 +13,7 @@ export const PRINT_HEIGHT = 400;
 export const RIDGE_PERIOD = 8;
 
 interface Layout {
+  /** The cores and deltas shown in the answer key. */
   cores: Point[];
   deltas: Point[];
   flow: Flow;
@@ -20,6 +21,8 @@ interface Layout {
 
 /** Where the cores and deltas go for a pattern subtype, varied a little by the seed. */
 function layoutFor(settings: PrintSettings, random: Random): Layout {
+  // Every pattern starts from these, drawn in this order, so that prints made
+  // before more patterns were added still come out exactly the same.
   const centerX = PRINT_WIDTH / 2 + between(random, -18, 18);
   const coreY = between(random, 150, 185);
   const tilt = between(random, -0.12, 0.12);
@@ -30,10 +33,35 @@ function layoutFor(settings: PrintSettings, random: Random): Layout {
     width: PRINT_WIDTH / 2,
     strength: between(random, 0.9, 1.4),
   };
+  const pattern = { centerX, coreY, tilt, arch };
 
-  // A left loop's ridges enter and leave on the left, so its delta sits to the
-  // right of the core; a right loop is the mirror image.
-  const side = settings.subtype === "right-loop" ? -1 : 1;
+  switch (settings.subtype) {
+    case "left-loop":
+    case "right-loop":
+      return loopLayout(settings.subtype === "right-loop" ? -1 : 1, pattern, random);
+    case "plain-whorl":
+    case "central-pocket-loop-whorl":
+      return whorlLayout(settings.subtype === "central-pocket-loop-whorl", pattern, random);
+    case "double-loop-whorl":
+      return doubleLoopLayout(pattern, random);
+    case "plain-arch":
+    case "tented-arch":
+      return archLayout(settings.subtype === "tented-arch", pattern, random);
+  }
+}
+
+interface PatternBase {
+  centerX: number;
+  coreY: number;
+  tilt: number;
+  arch: { centerX: number; top: number; bottom: number; width: number; strength: number };
+}
+
+/**
+ * A left loop's ridges enter and leave on the left, so its delta sits to the
+ * right of the core (`side` 1); a right loop is the mirror image (`side` -1).
+ */
+function loopLayout(side: number, { centerX, coreY, tilt, arch }: PatternBase, random: Random): Layout {
   const core = { x: centerX - side * between(random, 5, 20), y: coreY };
   const delta = {
     x: core.x + side * between(random, 45, 70),
@@ -42,6 +70,67 @@ function layoutFor(settings: PrintSettings, random: Random): Layout {
   const cores = [core];
   const deltas = [delta];
   return { cores, deltas, flow: singularFlow({ cores, deltas, tilt, arch }) };
+}
+
+/**
+ * A whorl's ridges circle all the way round, which takes two cores in the flow
+ * model. Close together they read as one centre, which is the core students
+ * mark. In a plain whorl the deltas sit level with that centre, so the circling
+ * ridges cross the line between them; in a central pocket loop whorl the small
+ * whorl sits well above the deltas.
+ */
+function whorlLayout(pocket: boolean, { centerX, coreY, tilt, arch }: PatternBase, random: Random): Layout {
+  const center = { x: centerX, y: pocket ? coreY - between(random, 5, 20) : coreY + between(random, 0, 15) };
+  const turn = between(random, 0, Math.PI);
+  const gap = between(random, 3, 6);
+  const modelCores = [
+    { x: center.x + Math.cos(turn) * gap, y: center.y + Math.sin(turn) * gap },
+    { x: center.x - Math.cos(turn) * gap, y: center.y - Math.sin(turn) * gap },
+  ];
+  const spread = pocket ? [55, 75] : [70, 90];
+  const drop = pocket ? [80, 100] : [0, 18];
+  const deltas = [-1, 1].map((side) => ({
+    x: center.x + side * between(random, spread[0], spread[1]),
+    y: center.y + between(random, drop[0], drop[1]),
+  }));
+  return { cores: [center], deltas, flow: singularFlow({ cores: modelCores, deltas, tilt, arch }) };
+}
+
+/**
+ * Two loops wrapped around each other in an S shape: two cores side by side at
+ * different heights, and a delta on each side.
+ */
+function doubleLoopLayout({ centerX, coreY, tilt, arch }: PatternBase, random: Random): Layout {
+  // Which way the S turns: the lower core is on the left or on the right.
+  const lowSide = random() < 0.5 ? -1 : 1;
+  const across = between(random, 26, 34);
+  const up = between(random, 16, 24);
+  const cores = [
+    { x: centerX + lowSide * across, y: coreY + up },
+    { x: centerX - lowSide * across, y: coreY - up },
+  ];
+  const deltas = [-1, 1].map((side) => ({
+    x: centerX + side * between(random, 75, 92),
+    y: coreY + between(random, 45, 70),
+  }));
+  return { cores, deltas, flow: singularFlow({ cores, deltas, tilt: tilt + lowSide * 0.35, arch }) };
+}
+
+/**
+ * Arches have no core or delta: ridges flow in on one side, rise over a hump
+ * and flow out the other side. A tented arch rises to a sharp upthrust.
+ */
+function archLayout(tented: boolean, { centerX, coreY, tilt, arch }: PatternBase, random: Random): Layout {
+  const hump = archFlow({
+    centerX,
+    peakY: coreY + between(random, 20, 45),
+    spread: tented ? between(random, 70, 90) : between(random, 90, 115),
+    width: tented ? between(random, 45, 60) : between(random, 70, 95),
+    rise: tented ? between(random, 3.5, 5) : between(random, 1.3, 2),
+    tented,
+  });
+  const fingertip = singularFlow({ cores: [], deltas: [], tilt: tilt * 0.5, arch });
+  return { cores: [], deltas: [], flow: combineFlows(hump, fingertip) };
 }
 
 /**

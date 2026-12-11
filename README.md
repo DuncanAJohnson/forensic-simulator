@@ -8,7 +8,7 @@ to each one:
 | --- | --- | --- |
 | `/evidence-room` | Students | **Evidence Room.** Pick a crime scene, find every piece of evidence in it, and choose how to package each item. The clock then jumps forward 24 and 72 hours so you can see what your choices did to it. At the end you get an integrity report you can print or save as a PDF and hand in. |
 | `/fingerprint-lab` | Students | **Fingerprint Lab** (coming soon). Classify prints, find minutiae, and compare crime scene prints with suspects. |
-| `/fingerprint-generator` | Teachers | **Fingerprint Generator.** Make fingerprint images to download (loops so far). Answer keys, more patterns and Fingerprint Lab activities are coming. |
+| `/fingerprint-generator` | Teachers | **Fingerprint Generator.** Make fingerprint images of any loop, whorl or arch, Classic or Magnified, with answer keys. Fingerprint Lab activities are coming. |
 
 There is no database and no sign-in. Everything a student sees comes from files
 in this repository.
@@ -36,7 +36,7 @@ Prints are drawn by the site itself, never taken from real people (see
 `src/lib/fingerprints/`). Each print is rebuilt from a seed number, so the same
 seed always gives exactly the same print:
 
-1. **Ridge flow** (`orientation.ts`): cores and deltas set which way ridges run
+1. **Ridge flow** (`orientation.ts`): cores and deltas set which way ridges run (arches use a rising hump instead)
    at every point, with a gentle arch over the fingertip.
 2. **Ridges** (`ridges.ts`): random speckle is filtered again and again with a
    striped filter turned to the ridge flow until it becomes ridges. Ridge

@@ -135,7 +135,10 @@ function drawAnswerKey(ctx: CanvasRenderingContext2D, print: Print, region: Regi
     const text = `Ridge count: ${count}`;
     ctx.font = `800 ${font * 1.1}px system-ui, sans-serif`;
     const boxWidth = ctx.measureText(text).width + font;
-    const mx = (a.x + b.x) / 2 + font;
+    // Put the label on the delta's side of the line, away from the pattern's
+    // middle, so two counts on a whorl never cover each other or a core.
+    const outward = b.x < a.x;
+    const mx = (a.x + b.x) / 2 + (outward ? -font - boxWidth : font);
     const my = (a.y + b.y) / 2;
     ctx.fillStyle = COUNT_COLOR;
     ctx.fillRect(mx, my - font * 0.9, boxWidth, font * 1.8);
@@ -181,7 +184,11 @@ function legendFor(print: Print, region: Region, width: number) {
   const font = Math.round(Math.min(Math.max(width / 48, 12), 22));
   const entries = [...counts].map(([kind, count]) => ({ kind, text: `${MINUTIA_NAMES[kind]} (${count})` }));
   const padding = font;
-  const columnWidth = font * 14;
+  // Wide enough for the longest entry: mark, code and name.
+  const measure = document.createElement("canvas").getContext("2d")!;
+  measure.font = `500 ${font}px system-ui, sans-serif`;
+  const longest = Math.max(0, ...entries.map((e) => measure.measureText(e.text).width));
+  const columnWidth = font * 3.4 + longest + font * 1.5;
   const columns = Math.max(1, Math.floor((width - padding * 2) / columnWidth));
   const rows = Math.ceil(entries.length / columns);
   const rowHeight = font * 1.7;

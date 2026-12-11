@@ -17,13 +17,14 @@
   const description =
     "Make realistic fingerprint images of any pattern type, with answer keys, for your own forensic science worksheets.";
 
-  /** The patterns a teacher can choose from so far. */
-  const SUBTYPES: PatternSubtype[] = ["left-loop", "right-loop"];
+  const SUBTYPES = Object.keys(SUBTYPE_NAMES) as PatternSubtype[];
   const PREVIEW_SCALE: Record<ImageStyle, number> = { classic: 1.5, magnified: 4 };
   const LOCATOR_SCALE = 0.5;
 
-  let subtype = $state<PatternSubtype>("left-loop");
+  let choice = $state<PatternSubtype | "random">("left-loop");
   let seed = $state(0);
+  // "Random" picks the pattern from the seed, so each new print can be any of them.
+  const subtype = $derived(choice === "random" ? SUBTYPES[seed % SUBTYPES.length] : choice);
   let style = $state<ImageStyle>("classic");
   let answers = $state(false);
   let closeUp = $state<Point>({ x: 0, y: 0 });
@@ -124,13 +125,12 @@
     <section class="controls" aria-label="Print settings">
       <fieldset>
         <legend>Pattern</legend>
-        {#each SUBTYPES as option (option)}
+        {#each [...SUBTYPES, "random" as const] as option (option)}
           <label class="choice">
-            <input type="radio" name="subtype" value={option} bind:group={subtype} onchange={() => (seed = newSeed())} />
-            <span>{SUBTYPE_NAMES[option]}</span>
+            <input type="radio" name="subtype" value={option} bind:group={choice} onchange={() => (seed = newSeed())} />
+            <span>{option === "random" ? "Random pattern" : SUBTYPE_NAMES[option]}</span>
           </label>
         {/each}
-        <p class="note">Whorls and arches are coming soon.</p>
       </fieldset>
 
       <fieldset>
@@ -298,10 +298,10 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 12px;
-    margin-bottom: 6px;
+    padding: 8px 12px;
+    margin-bottom: 5px;
     border: 1px solid #d5d9d1;
-    font: 600 18px var(--display);
+    font: 600 17px var(--display);
     letter-spacing: 0.02em;
     cursor: pointer;
   }
