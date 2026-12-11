@@ -1,7 +1,7 @@
 import { MINUTIA_NAMES } from "./names.ts";
 import { RIDGE_PERIOD } from "./print.ts";
 import { renderInk, wholePrint, type Region } from "./render.ts";
-import type { MinutiaKind, Point, Print } from "./types.ts";
+import type { Minutia, MinutiaKind, Point, Print } from "./types.ts";
 
 /**
  * Turning prints into pictures on a canvas, with or without the answers drawn
@@ -63,13 +63,25 @@ export interface DrawOptions {
   scale: number;
   /** Draw the answer key over the print, with a legend underneath. */
   answers?: boolean;
+  /** Minutiae to circle and number, as a "name the circled ones" question shows them. */
+  circled?: Minutia[];
+  /** Write each circled minutia's code beside its number: that question's answer key. */
+  nameCircled?: boolean;
 }
 
 /** Draws a print onto a canvas, sizing the canvas to fit. */
-export function drawPrint(canvas: HTMLCanvasElement, print: Print, { region, scale, answers }: DrawOptions) {
+export function drawPrint(
+  canvas: HTMLCanvasElement,
+  print: Print,
+  { region, scale, answers, circled, nameCircled }: DrawOptions,
+) {
   const width = Math.round(region.width * scale);
   const height = Math.round(region.height * scale);
-  const legend = answers ? legendFor(print, region, width) : null;
+  const legend = answers
+    ? legendFor(print.answerKey.minutiae, region, width)
+    : nameCircled && circled
+      ? legendFor(circled, region, width)
+      : null;
   canvas.width = width;
   canvas.height = height + (legend?.height ?? 0);
   const ctx = canvas.getContext("2d")!;
@@ -83,8 +95,34 @@ export function drawPrint(canvas: HTMLCanvasElement, print: Print, { region, sca
     ctx.clip();
     drawAnswerKey(ctx, print, region, scale);
     ctx.restore();
-    legend!.draw(ctx, height);
   }
+  if (circled) drawCircled(ctx, circled, region, scale, !!nameCircled);
+  legend?.draw(ctx, height);
+}
+
+const CIRCLE_COLOR = "#1d5fd1";
+
+/** Numbered circles round chosen minutiae, with each one's code when it's the answer key. */
+function drawCircled(ctx: CanvasRenderingContext2D, circled: Minutia[], region: Region, scale: number, named: boolean) {
+  const { ring, font, line } = markSizes(scale);
+  ctx.textBaseline = "bottom";
+  circled.forEach((minutia, i) => {
+    const x = (minutia.at.x - region.left + 0.5) * scale;
+    const y = (minutia.at.y - region.top + 0.5) * scale;
+    ctx.lineWidth = line;
+    ctx.strokeStyle = named ? MINUTIA_MARKS[minutia.kind].color : CIRCLE_COLOR;
+    ctx.beginPath();
+    ctx.arc(x, y, ring * 1.3, 0, Math.PI * 2);
+    ctx.stroke();
+    const text = named ? `${i + 1} ${MINUTIA_MARKS[minutia.kind].code}` : `${i + 1}`;
+    ctx.font = `800 ${font * 1.2}px system-ui, sans-serif`;
+    ctx.lineWidth = font / 3;
+    ctx.strokeStyle = "#fff";
+    ctx.lineJoin = "round";
+    ctx.strokeText(text, x + ring, y - ring);
+    ctx.fillStyle = named ? MINUTIA_MARKS[minutia.kind].color : CIRCLE_COLOR;
+    ctx.fillText(text, x + ring, y - ring);
+  });
 }
 
 /** Sizes for marks and labels, so they read the same at every image size. */
@@ -174,11 +212,11 @@ function drawAnswerKey(ctx: CanvasRenderingContext2D, print: Print, region: Regi
 }
 
 /** A key under the answer key image naming each kind of minutia shown, with how many. */
-function legendFor(print: Print, region: Region, width: number) {
+function legendFor(minutiae: Minutia[], region: Region, width: number) {
   const inView = (p: Point) =>
     p.x >= region.left && p.y >= region.top && p.x < region.left + region.width && p.y < region.top + region.height;
   const counts = new Map<MinutiaKind, number>();
-  for (const minutia of print.answerKey.minutiae) {
+  for (const minutia of minutiae) {
     if (inView(minutia.at)) counts.set(minutia.kind, (counts.get(minutia.kind) ?? 0) + 1);
   }
   const font = Math.round(Math.min(Math.max(width / 48, 12), 22));

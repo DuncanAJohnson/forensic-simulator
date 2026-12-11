@@ -24,7 +24,7 @@
       name: "Fingerprint Lab",
       href: "/fingerprint-lab",
       blurb:
-        "Classify prints, mark cores and deltas, count ridges, find minutiae, and decide whether a crime scene print matches a suspect. Open it from your teacher's link.",
+        "Classify prints, mark cores and deltas, count ridges, find minutiae, and decide whether a crime scene print matches a suspect. Open it from your teacher's link, or try a ready-made activity.",
     },
   ];
 

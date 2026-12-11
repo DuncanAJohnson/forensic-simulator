@@ -14,6 +14,8 @@
     type Question,
   } from "#lib/fingerprint-lab/activity.ts";
   import { matchingMinutiae } from "#lib/fingerprint-lab/compare.ts";
+  import { downloadPaperPack } from "#lib/fingerprint-lab/downloadPaperPack.ts";
+  import { READY_MADE } from "#lib/fingerprint-lab/readyMade.ts";
   import { pickCircled } from "#lib/fingerprint-lab/minutiae.ts";
   import { studentLink } from "#lib/fingerprint-lab/link.ts";
   import {
@@ -146,7 +148,10 @@
     baseline = null;
   }
 
-  function openSaved({ id, activity: opened }: SavedActivity) {
+  const openSaved = ({ id, activity: opened }: SavedActivity) => edit(opened, id);
+
+  /** Puts an activity in the editor: a saved one (with its id), or a new copy (null). */
+  function edit(opened: Activity, id: string | null) {
     title = opened.title;
     matchThreshold = opened.matchThreshold;
     questions = opened.questions.map((q): Draft => {
@@ -275,6 +280,25 @@
     if (entry.id === savedId) newActivity();
   }
 
+  /** A ready-made activity, copied into the teacher's own activities to change. */
+  function editCopy(activity: Activity) {
+    edit(activity, null);
+    save();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  let paperStatus = $state<{ title: string; text: string } | null>(null);
+  async function paperVersion(activity: Activity) {
+    if (paperStatus?.text.startsWith("Making")) return;
+    const show = (text: string) => (paperStatus = { title: activity.title, text });
+    try {
+      await downloadPaperPack($state.snapshot(activity) as Activity, (done, total) => show(`Making images: ${done} of ${total}…`));
+      show("Downloaded. Unzip it to print the images and answer keys.");
+    } catch {
+      show("Sorry, the paper version couldn't be made in this browser.");
+    }
+  }
+
   function downloadBackup() {
     const blob = new Blob([makeBackup(localStorage)], { type: "application/json" });
     const a = document.createElement("a");
@@ -381,6 +405,8 @@
           The link changes whenever you change the activity, so copy it once you're done. Students
           check their own answers and can try again as often as they like.
         </p>
+        <button class="small-button" onclick={() => paperVersion(activity)}>Download a paper version (zip)</button>
+        {#if paperStatus && paperStatus.title === activity.title}<p class="note" role="status">{paperStatus.text}</p>{/if}
       {:else}
         <p class="note">Add at least one question to get a link.</p>
       {/if}
@@ -612,6 +638,30 @@
       </div>
     </section>
   </div>
+
+  <section class="ready-made" aria-labelledby="ready-heading">
+    <h2 id="ready-heading">Ready-made activities</h2>
+    <p class="note">
+      Use one as it is, or edit a copy. The paper version is a zip of every print with its answer key, for
+      students without a device.
+    </p>
+    <ul>
+      {#each READY_MADE as ready (ready.slug)}
+        {@const readyLink = origin ? studentLink(origin, ready.activity) : ""}
+        <li>
+          <h3>{ready.activity.title}</h3>
+          <p>{ready.blurb}</p>
+          <div class="ready-actions">
+            <button class="small-button" onclick={() => navigator.clipboard.writeText(readyLink)} disabled={!readyLink}>Copy student link</button>
+            <a class="small-button" href={readyLink} target="_blank" rel="noopener">Open as a student ↗</a>
+            <button class="small-button" onclick={() => editCopy(ready.activity)}>Edit a copy</button>
+            <button class="small-button" onclick={() => paperVersion(ready.activity)}>Paper version (zip)</button>
+          </div>
+          {#if paperStatus && paperStatus.title === ready.activity.title}<p class="note" role="status">{paperStatus.text}</p>{/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
 </main>
 
 <style>
@@ -830,6 +880,52 @@
   label.small-button:focus-within {
     outline: 2px solid var(--ink);
     outline-offset: 2px;
+  }
+
+  .ready-made {
+    max-width: 1080px;
+    margin: 40px auto 0;
+  }
+
+  .ready-made h2 {
+    margin: 0 0 6px;
+    font: 400 32px var(--display);
+  }
+
+  .ready-made ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .ready-made li {
+    padding: 18px 20px;
+    border: 1px solid #c9cfc8;
+    background: #fff;
+  }
+
+  .ready-made h3 {
+    margin: 0 0 6px;
+    font: 600 22px var(--display);
+  }
+
+  .ready-made li p {
+    margin: 0 0 12px;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+
+  .ready-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .ready-actions a {
+    text-decoration: none;
   }
 
   .add-row {

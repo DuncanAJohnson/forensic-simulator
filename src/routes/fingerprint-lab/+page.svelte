@@ -16,7 +16,7 @@
   import ClassifyQuestion from "#lib/fingerprint-lab/ClassifyQuestion.svelte";
   import { checkCompare, type CompareAnswer, type CompareResult } from "#lib/fingerprint-lab/compare.ts";
   import CompareQuestion from "#lib/fingerprint-lab/CompareQuestion.svelte";
-  import { decodeActivity } from "#lib/fingerprint-lab/link.ts";
+  import { decodeActivity, encodeActivity } from "#lib/fingerprint-lab/link.ts";
   import {
     checkFind,
     checkNames,
@@ -26,6 +26,7 @@
   } from "#lib/fingerprint-lab/minutiae.ts";
   import MinutiaeQuestion from "#lib/fingerprint-lab/MinutiaeQuestion.svelte";
   import PracticeReport from "#lib/fingerprint-lab/PracticeReport.svelte";
+  import { READY_MADE } from "#lib/fingerprint-lab/readyMade.ts";
   import "#lib/fingerprints/bench.css";
   import { makePrint } from "#lib/fingerprints/makePrint.ts";
   import type { Minutia, Print } from "#lib/fingerprints/types.ts";
@@ -175,6 +176,17 @@
         long part after the <b>#</b>. If you copied it, check nothing was cut off.
       </p>
     </header>
+    <section class="try" aria-labelledby="try-heading">
+      <h2 id="try-heading">Or try a ready-made activity</h2>
+      <ul>
+        {#each READY_MADE as ready (ready.slug)}
+          <li>
+            <a href={`#${encodeActivity(ready.activity)}`}>{ready.activity.title}</a>
+            <span>{ready.blurb}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
   {:else if !attempt}
     <header class="bench-heading">
       <p class="eyebrow">Fingerprint Lab</p>
@@ -266,6 +278,34 @@
 </main>
 
 <style>
+  .try {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+
+  .try h2 {
+    font: 400 28px var(--display);
+  }
+
+  .try ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .try li {
+    display: grid;
+    gap: 2px;
+    padding: 12px 0;
+    border-top: 1px solid #c9cfc8;
+    font-size: 16px;
+  }
+
+  .try a {
+    color: var(--ink);
+    font: 600 20px var(--display);
+  }
+
   .question-nav {
     display: flex;
     flex-wrap: wrap;
