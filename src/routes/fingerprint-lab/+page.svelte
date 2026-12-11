@@ -46,7 +46,11 @@
   /** Each question's prints (see printsOf), null until drawn. */
   let prints = $state.raw<(Print | null)[][]>([]);
 
+  /** Which open() is current, so prints still drawing for an earlier link are dropped. */
+  let opening = 0;
+
   function open() {
+    const token = ++opening;
     code = window.location.hash.slice(1);
     const opened = decodeActivity(code);
     activity = opened;
@@ -62,6 +66,7 @@
     opened.questions.forEach((question, i) =>
       printsOf(question).forEach((ref, k) =>
         makePrint(ref.settings, ref.seed).then((print) => {
+          if (token !== opening) return;
           prints = prints.map((row, j) => (j === i ? row.map((p, l) => (l === k ? print : p)) : row));
         }),
       ),

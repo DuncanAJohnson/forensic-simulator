@@ -282,9 +282,20 @@
 
   /** A ready-made activity, copied into the teacher's own activities to change. */
   function editCopy(activity: Activity) {
-    edit(activity, null);
+    edit({ ...activity, title: `${activity.title} (my copy)` }, null);
     save();
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  let copiedReady = $state("");
+  async function copyReady(title: string, readyLink: string) {
+    try {
+      await navigator.clipboard.writeText(readyLink);
+      copiedReady = title;
+      setTimeout(() => (copiedReady = ""), 2000);
+    } catch {
+      paperStatus = { title, text: `This browser wouldn't copy the link. Here it is to copy by hand: ${readyLink}` };
+    }
   }
 
   let paperStatus = $state<{ title: string; text: string } | null>(null);
@@ -343,11 +354,17 @@
   }
 
   let copied = $state(false);
+  let copyFailed = $state(false);
   async function copyLink() {
     if (savedId === null) save();
-    await navigator.clipboard.writeText(link);
-    copied = true;
-    setTimeout(() => (copied = false), 2000);
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+      setTimeout(() => (copied = false), 2000);
+    } catch {
+      // The link box below the button can still be selected and copied by hand.
+      copyFailed = true;
+    }
   }
 </script>
 
@@ -401,6 +418,7 @@
             >OPEN AS A STUDENT ↗</a
           >
         </div>
+        {#if copyFailed}<p class="note warn" role="status">This browser wouldn't copy the link. Select it in the box above and copy it by hand.</p>{/if}
         <p class="note">
           The link changes whenever you change the activity, so copy it once you're done. Students
           check their own answers and can try again as often as they like.
@@ -652,7 +670,9 @@
           <h3>{ready.activity.title}</h3>
           <p>{ready.blurb}</p>
           <div class="ready-actions">
-            <button class="small-button" onclick={() => navigator.clipboard.writeText(readyLink)} disabled={!readyLink}>Copy student link</button>
+            <button class="small-button" onclick={() => copyReady(ready.activity.title, readyLink)} disabled={!readyLink}>
+              {copiedReady === ready.activity.title ? "Copied ✓" : "Copy student link"}
+            </button>
             <a class="small-button" href={readyLink} target="_blank" rel="noopener">Open as a student ↗</a>
             <button class="small-button" onclick={() => editCopy(ready.activity)}>Edit a copy</button>
             <button class="small-button" onclick={() => paperVersion(ready.activity)}>Paper version (zip)</button>

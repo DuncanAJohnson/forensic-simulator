@@ -17,7 +17,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import PrintCanvas from "#lib/fingerprints/PrintCanvas.svelte";
   import type { Print } from "#lib/fingerprints/types.ts";
 
@@ -209,6 +209,12 @@
   let cross = $state<Point>({ x: WIDTH / 2, y: HEIGHT / 2 });
   let focused = $state(false);
   let selected = $state(-1);
+  // A mark added or taken away (by a tap, or a button beside the plate)
+  // renumbers the marks, so a selection made with [ and ] no longer holds.
+  $effect(() => {
+    void marks.length;
+    untrack(() => (selected = -1));
+  });
   let message = $state("");
   const announce = (text: string) => (message = text);
 
@@ -233,7 +239,7 @@
       ArrowDown: { x: 0, y: step },
     };
     const move = moves[event.key];
-    if (move && selected !== -1 && editable && onmove) {
+    if (move && selected !== -1 && selected < marks.length && editable && onmove) {
       // A selected mark moves with the arrow keys.
       cross = {
         x: Math.min(WIDTH, Math.max(0, cross.x + move.x)),

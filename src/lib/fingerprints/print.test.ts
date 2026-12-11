@@ -20,6 +20,20 @@ describe("generatePrint", () => {
 
   // Student links rebuild prints from their seeds, so a print must never change
   // once shared. If this fails, a change has altered every print ever made.
+  // The same for messy prints: the crime scene print of the ready-made lineup,
+  // a second impression that is partial, smudged and rotated.
+  it("draws a messy second impression exactly as it always has", () => {
+    const print = generatePrint(
+      { subtype: "right-loop", impression: 1, condition: { partial: true, smudged: true, rotated: true } },
+      6100,
+    );
+    const hash = createHash("md5");
+    hash.update(Uint8Array.from(print.ridges, (v) => (v > 0 ? 1 : 0)));
+    hash.update(Uint8Array.from(print.outline, (v) => Math.round(v * 255)));
+    hash.update(Uint8Array.from(print.clarity, (v) => Math.round(v * 255)));
+    expect(hash.digest("hex").slice(0, 10)).toBe("596e7b65f2");
+  });
+
   it("draws seed 1 exactly as it always has", () => {
     const print = generatePrint({ subtype: "left-loop" }, 1);
     const ridgePixels = Uint8Array.from(print.ridges, (v) => (v > 0 ? 1 : 0));
