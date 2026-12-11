@@ -1,16 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "vite",
+  "framework": null,
+  "buildCommand": "bun run build",
   "outputDirectory": "dist",
-  "rewrites": [
-    {
-      "source": "/((?!assets/|scenes/|favicon|apple-touch-icon|og-image).*)",
-      "destination": "/"
-    }
-  ],
+  "cleanUrls": true,
+  "trailingSlash": false,
   "headers": [
     {
-      "source": "/assets/(.*)",
+      "source": "/_app/immutable/(.*)",
       "headers": [
         {
           "key": "Cache-Control",

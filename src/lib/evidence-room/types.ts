@@ -1,5 +1,5 @@
 /**
- * The shape of the crime scene content files under `public/scenes/`.
+ * The shape of the crime scene content files under `static/scenes/`.
  *
  * Everything a student sees comes from these files, so adding a new crime scene
  * never means changing any code. See README.md for a walkthrough.
@@ -63,7 +63,7 @@ export interface Scene {
   evidence: EvidenceItem[];
 }
 
-/** One entry in `public/scenes/index.json`. */
+/** One entry in `static/scenes/index.json`. */
 export interface SceneSummary {
   id: string;
   title: string;

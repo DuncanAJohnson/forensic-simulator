@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { Container, EvidenceItem, PackageId } from "../lib/types";
+  import type { Container, EvidenceItem, PackageId } from "../types";
 
   interface Props {
     item: EvidenceItem;

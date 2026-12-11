@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Scene } from "../lib/types";
+  import type { Scene } from "../types";
 
   interface Props {
     scene: Scene;

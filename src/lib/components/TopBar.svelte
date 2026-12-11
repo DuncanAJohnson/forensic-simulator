@@ -1,29 +1,55 @@
 <script lang="ts">
-  import Link from "./Link.svelte";
   import Logo from "./Logo.svelte";
 
   interface Props {
+    /** The name beside the logo, e.g. "EVIDENCE ROOM". */
+    title?: string;
+    /** The small line under the name. */
+    subtitle?: string;
+    /**
+     * What the brand does when clicked. A string is a link to that address; a
+     * function is run instead, for a simulation that resets itself in place.
+     */
+    home?: string | (() => void);
+    /** Describes where the brand leads, for screen readers. */
+    homeLabel?: string;
     /** The case number stamped on the right, when a scene is open. */
     caseNumber?: string;
-    /** Shown instead of the case stamp on the About and Privacy pages. */
-    backLink?: boolean;
-    onhome: () => void;
+    /** A link shown on the right instead of the case stamp. */
+    back?: { href: string; label: string };
   }
 
-  let { caseNumber, backLink = false, onhome }: Props = $props();
+  let {
+    title = "FORENSIC SIMULATOR",
+    subtitle = "FORENSIC SCIENCE FOR THE CLASSROOM",
+    home = "/",
+    homeLabel = "Forensic Simulator home",
+    caseNumber,
+    back,
+  }: Props = $props();
 </script>
 
 <header class="topbar">
-  <button class="brand" onclick={onhome} aria-label="Return to the crime scene list">
-    <span class="brand-mark"><Logo size={52} /></span>
-    <span>
-      <strong>EVIDENCE ROOM</strong>
-      <small>FORENSIC TRAINING UNIT</small>
-    </span>
-  </button>
+  {#if typeof home === "string"}
+    <a class="brand" href={home} aria-label={homeLabel}>
+      <span class="brand-mark"><Logo size={52} /></span>
+      <span>
+        <strong>{title}</strong>
+        <small>{subtitle}</small>
+      </span>
+    </a>
+  {:else}
+    <button class="brand" onclick={home} aria-label={homeLabel}>
+      <span class="brand-mark"><Logo size={52} /></span>
+      <span>
+        <strong>{title}</strong>
+        <small>{subtitle}</small>
+      </span>
+    </button>
+  {/if}
 
-  {#if backLink}
-    <Link href="/" class="back-link">← BACK TO THE CASE FILES</Link>
+  {#if back}
+    <a href={back.href} class="back-link">{back.label}</a>
   {:else if caseNumber}
     <div class="case-stamp">
       <span>ACTIVE CASE</span>
@@ -53,6 +79,7 @@
     color: var(--paper);
     background: none;
     text-align: left;
+    text-decoration: none;
     cursor: pointer;
   }
 
@@ -98,7 +125,7 @@
     letter-spacing: 0.08em;
   }
 
-  .topbar :global(.back-link) {
+  .back-link {
     color: #9da89f;
     font: 600 10px var(--mono);
     letter-spacing: 0.12em;
@@ -106,7 +133,7 @@
     transition: color 0.2s ease;
   }
 
-  .topbar :global(.back-link:hover) {
+  .back-link:hover {
     color: var(--acid);
   }
 

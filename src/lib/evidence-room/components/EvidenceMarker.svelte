@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { EvidenceItem } from "../lib/types";
+  import type { EvidenceItem } from "../types";
 
   interface Props {
     item: EvidenceItem;

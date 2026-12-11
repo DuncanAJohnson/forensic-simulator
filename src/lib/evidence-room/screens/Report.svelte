@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { TIMELINE_HOURS } from "../lib/scenes";
-  import { session } from "../lib/session.svelte";
-  import type { Container, PackageId, Scene } from "../lib/types";
+  import { TIMELINE_HOURS } from "../scenes";
+  import { session } from "../session.svelte";
+  import type { Container, PackageId, Scene } from "../types";
 
   interface Props {
     scene: Scene;

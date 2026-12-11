@@ -1,17 +1,25 @@
 <script lang="ts">
-  import InfoPage from "../components/InfoPage.svelte";
+  import InfoPage from "#lib/components/InfoPage.svelte";
+  import TopBar from "#lib/components/TopBar.svelte";
 </script>
 
+<svelte:head>
+  <title>Privacy | Forensic Simulator</title>
+  <meta name="description" content="What Forensic Simulator collects, what it doesn't, and why." />
+</svelte:head>
+
+<TopBar back={{ href: "/", label: "← ALL SIMULATIONS" }} />
+
 <InfoPage
-  eyebrow="Forensic training unit"
+  eyebrow="Forensic Simulator"
   title="PRIVACY"
   lead="What we collect, what we don't, and why."
 >
   <section class="info-card">
     <p>
-      Evidence Room does not collect personal information from visitors or students. We use
+      Forensic Simulator does not collect personal information from visitors or students. We use
       Cloudflare Web Analytics to anonymously count the number of visits, which helps us understand
-      how Evidence Room is being used in classrooms. Cloudflare Web Analytics is cookieless, does not
+      how Forensic Simulator is being used in classrooms. Cloudflare Web Analytics is cookieless, does not
       fingerprint visitors, and does not track users across other sites. See Cloudflare's
       <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">
         privacy policy
@@ -22,7 +30,7 @@
     </p>
     <p class="follow-up">
       Questions or concerns? Email
-      <a href="mailto:support@teacher.dev?subject=evidenceroom%20privacy">
+      <a href="mailto:support@teacher.dev?subject=forensicsimulator%20privacy">
         support@teacher.dev
       </a>.
     </p>

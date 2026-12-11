@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { SceneSummary } from "../lib/types";
+  import type { SceneSummary } from "../types";
 
   interface Props {
     scenes: SceneSummary[];

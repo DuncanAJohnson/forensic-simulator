@@ -3,7 +3,7 @@
    * The Evidence Room mark: a fingerprint ridge flow, tilted slightly off square.
    * It draws in `currentColor`, so the parent sets the colour.
    *
-   * The same shape is in public/fingerprint-mark.svg, and in public/favicon.svg
+   * The same shape is in static/fingerprint-mark.svg, and in static/favicon.svg
    * over a dark tile. Change one and change the others.
    *
    * The ridges sit inside the 64 viewBox with room to spare (they span about 36

@@ -1,10 +1,14 @@
-# Evidence Room
+# Forensic Simulator
 
-A forensic training activity for students. You pick a crime scene, find every
-piece of evidence in it, and choose how to package each item. The evidence is
-then sealed and the clock jumps forward 24 and 72 hours so you can see what your
-choices did to it. At the end you get an integrity report you can print or save
-as a PDF and hand in.
+Free forensic science simulations for high school classrooms, at
+[forensicsimulator.com](https://forensicsimulator.com). The landing page leads
+to each one:
+
+| Address | Who it's for | What it is |
+| --- | --- | --- |
+| `/evidence-room` | Students | **Evidence Room.** Pick a crime scene, find every piece of evidence in it, and choose how to package each item. The clock then jumps forward 24 and 72 hours so you can see what your choices did to it. At the end you get an integrity report you can print or save as a PDF and hand in. |
+| `/fingerprint-lab` | Students | **Fingerprint Lab** (coming soon). Classify prints, find minutiae, and compare crime scene prints with suspects. |
+| `/fingerprint-generator` | Teachers | **Fingerprint Generator** (coming soon). Make fingerprint images with answer keys, or build a Fingerprint Lab activity to send to a class. |
 
 There is no database and no sign-in. Everything a student sees comes from files
 in this repository.
@@ -22,10 +26,13 @@ Then open the site on port `8000`.
 | --- | --- |
 | `bun run dev` | Runs the site while you work on it, reloading as you save |
 | `bun run check` | Checks the code for mistakes |
-| `bun run build` | Builds the finished site into `dist/` |
+| `bun run build` | Builds the finished site into `dist/`, one HTML file per page |
+| `bun run test` | Runs the automated tests |
 | `bun run preview` | Serves the built site |
 
-## The three scenes
+## Evidence Room
+
+### The three scenes
 
 | Folder | Case | Items | The lesson it teaches |
 | --- | --- | --- | --- |
@@ -33,17 +40,19 @@ Then open the site on port `8000`.
 | `woodland-trail` | 24-118 | 8 | Rain-soaked evidence, and a cast that must not crack |
 | `abandoned-vehicle` | 24-153 | 8 | Sharp glass, fibres, and fumes that no bag can hold |
 
-## How the files fit together
+### How the files fit together
 
-- **Scene content** — `public/scenes/<scene-id>/scene.json`, one file per scene
-- **Scene pictures** — `public/scenes/<scene-id>/background.svg` and `objects/`
-- **The list of scenes** — `public/scenes/index.json`
-- **The packaging options** — `public/scenes/containers.json`
-- **Screens** — `src/screens/` (choose, briefing, collect, timeline, report)
-- **Reusable pieces** — `src/components/`
-- **Look and feel** — `src/app.css` plus the `<style>` block in each component
+- **Pages** — `src/routes/`, one folder per address (`evidence-room/`, `about/`, `privacy/`), with the landing page in `src/routes/+page.svelte`
+- **Pieces shared by every page** — `src/lib/components/` (top bar, footer, logo)
+- **Scene content** — `static/scenes/<scene-id>/scene.json`, one file per scene
+- **Scene pictures** — `static/scenes/<scene-id>/background.svg` and `objects/`
+- **The list of scenes** — `static/scenes/index.json`
+- **The packaging options** — `static/scenes/containers.json`
+- **Evidence Room screens** — `src/lib/evidence-room/screens/` (choose, briefing, collect, timeline, report)
+- **Evidence Room's own pieces** — `src/lib/evidence-room/components/`
+- **Look and feel** — `src/routes/app.css` plus the `<style>` block in each component
 
-## How to add a new crime scene
+### How to add a new crime scene
 
 You need access to this repository to add a scene. Nothing here requires you to
 write code — you are copying a folder and editing a text file.
@@ -51,7 +60,7 @@ write code — you are copying a folder and editing a text file.
 1. **Pick a short id**, lowercase with dashes, e.g. `station-platform`.
 
 2. **Copy an existing scene folder.** Duplicate
-   `public/scenes/woodland-trail/` and rename the copy to your id.
+   `static/scenes/woodland-trail/` and rename the copy to your id.
 
 3. **Replace the pictures.** Put your scene picture in `background.svg` (drawn
    to a 1600 × 900 rectangle) and one picture per item in `objects/`. Square
@@ -83,13 +92,13 @@ write code — you are copying a folder and editing a text file.
    less so the label does not disappear behind the evidence tape.
 
 6. **Add your scene to the list.** Add one entry to
-   `public/scenes/index.json` with the id, title, subtitle, location, case
+   `static/scenes/index.json` with the id, title, subtitle, location, case
    number, and a one-line blurb.
 
 7. **Save and look.** If something is wrong, the page tells you which scene and
    which item to fix.
 
-### Choosing the right answer
+#### Choosing the right answer
 
 The activity teaches four rules. Keep your answer key consistent with them:
 
@@ -104,7 +113,7 @@ The activity teaches four rules. Keep your answer key consistent with them:
 A scene only offers the containers listed in its `containers` field, so a scene
 without anything volatile simply leaves out `"metal"`.
 
-## Printing a report
+### Printing a report
 
 At the end of a scene, use **Print / Save as PDF**. The navigation and buttons
 are hidden automatically, and there is a space at the top for the student's name.
@@ -113,8 +122,12 @@ are hidden automatically, and there is a space at the top for the student's name
 
 Recorded so they don't get "corrected" later:
 
-- **Svelte 5 with runes, not SvelteKit.** The activity is four screens in a
-  single sitting; it has no need of routing or a server.
+- **SvelteKit, built to static files.** Evidence Room alone was four screens
+  and needed no routing, so it started as a plain Svelte app. Once the site grew
+  a landing page and the fingerprint tools, each needed its own address, so it
+  moved to SvelteKit. Every page is built ahead of time into an HTML file, so
+  there is still no server. The setup matches our balancing-nuclear-equations
+  app.
 - **Plain CSS, not Tailwind.** The forensic case-file look is a hand-built
   design system, and keeping it as ordinary CSS keeps it readable and printable.
 - **No database.** Scene content is static, and students do not need accounts,

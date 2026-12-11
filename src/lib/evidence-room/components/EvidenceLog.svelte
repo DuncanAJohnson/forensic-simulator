@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Container, EvidenceItem, PackageId } from "../lib/types";
+  import type { Container, EvidenceItem, PackageId } from "../types";
 
   interface Props {
     evidence: EvidenceItem[];

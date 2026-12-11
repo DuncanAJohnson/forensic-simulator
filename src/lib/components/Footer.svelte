@@ -1,6 +1,5 @@
 <script lang="ts">
-  import edtechathonLogo from "../assets/logo.svg";
-  import Link from "./Link.svelte";
+  import edtechathonLogo from "#lib/assets/logo.svg";
 </script>
 
 <footer class="footer no-print">
@@ -8,8 +7,9 @@
     <img src={edtechathonLogo} alt="" />
     Built by the EdTech-a-thon
   </a>
-  <Link href="/about" class="footer-link">about</Link>
-  <Link href="/privacy" class="footer-link">privacy</Link>
+  <a href="/" class="footer-link">forensic simulator</a>
+  <a href="/about" class="footer-link">about</a>
+  <a href="/privacy" class="footer-link">privacy</a>
 </footer>
 
 <style>
@@ -38,17 +38,17 @@
     height: 22px;
   }
 
-  .footer :global(a) {
+  .footer a {
     color: #9da89f;
     text-decoration: none;
     transition: color 0.2s ease;
   }
 
-  .footer :global(a:hover) {
+  .footer a:hover {
     color: var(--acid);
   }
 
-  .footer :global(.footer-link) {
+  .footer-link {
     text-transform: uppercase;
   }
 </style>

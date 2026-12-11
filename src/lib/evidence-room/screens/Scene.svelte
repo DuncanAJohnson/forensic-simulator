@@ -2,8 +2,8 @@
   import EvidenceLog from "../components/EvidenceLog.svelte";
   import EvidenceMarker from "../components/EvidenceMarker.svelte";
   import EvidenceModal from "../components/EvidenceModal.svelte";
-  import { session } from "../lib/session.svelte";
-  import type { Container, PackageId, Scene } from "../lib/types";
+  import { session } from "../session.svelte";
+  import type { Container, PackageId, Scene } from "../types";
 
   interface Props {
     scene: Scene;

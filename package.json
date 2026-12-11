@@ -1,22 +1,28 @@
 {
-  "name": "crime-scene-management",
+  "name": "forensic-simulator",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 8000",
+    "dev": "vite dev --host 0.0.0.0 --port 8000",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 8000",
-    "check": "svelte-check --tsconfig ./tsconfig.json"
+    "prepare": "svelte-kit sync || echo \"\"",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
   },
-  "dependencies": {
-    "@sveltejs/vite-plugin-svelte": "^6.2.1",
-    "svelte": "^5.56.6",
-    "vite": "^6.4.3"
+  "imports": {
+    "#lib/*": "./src/lib/*"
   },
   "devDependencies": {
-    "@tsconfig/svelte": "^5.0.5",
-    "svelte-check": "^4.4.2",
-    "typescript": "^5.9.3"
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.2",
+    "@sveltejs/vite-plugin-svelte": "^7",
+    "@types/node": "^26.6.12",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "typescript": "^6",
+    "vite": "^8",
+    "vitest": "^5.1.2"
   }
 }

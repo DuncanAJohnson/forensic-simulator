@@ -1,7 +1,7 @@
 import type { Container, PackageId, Scene, SceneSummary } from "./types";
 
 /**
- * Loads crime scene content from `public/scenes/`.
+ * Loads crime scene content from `static/scenes/`.
  *
  * Scene files are plain JSON served as static files, so a teacher can read them
  * and see exactly which picture each line points at. Everything is checked as it

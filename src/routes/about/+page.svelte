@@ -1,18 +1,26 @@
 <script lang="ts">
-  import participants from "../assets/2026participants.jpg";
-  import edtechathonLogo from "../assets/logo.svg";
-  import InfoPage from "../components/InfoPage.svelte";
+  import participants from "#lib/assets/2026participants.jpg";
+  import edtechathonLogo from "#lib/assets/logo.svg";
+  import InfoPage from "#lib/components/InfoPage.svelte";
+  import TopBar from "#lib/components/TopBar.svelte";
 </script>
 
+<svelte:head>
+  <title>About | Forensic Simulator</title>
+  <meta name="description" content="Who built Forensic Simulator, and how to reach us." />
+</svelte:head>
+
+<TopBar back={{ href: "/", label: "← ALL SIMULATIONS" }} />
+
 <InfoPage
-  eyebrow="Forensic training unit"
+  eyebrow="Forensic Simulator"
   title="ABOUT"
-  lead="A classroom-friendly crime scene simulation built for teachers and their students."
+  lead="Classroom-friendly forensic science simulations, built for teachers and their students."
 >
   <section class="info-card">
     <h2><img class="card-logo" src={edtechathonLogo} alt="" /> From the EdTech-a-thon</h2>
     <p>
-      Evidence Room is a project from the
+      Forensic Simulator is a project from the
       <a href="https://edtechathon.com" target="_blank" rel="noopener noreferrer">EdTech-a-thon</a>, a
       community of builders making free tools for classrooms. Learn more about who we are and what
       else we're building at
@@ -42,9 +50,9 @@
     </p>
     <a
       class="primary-button email-button"
-      href="mailto:support@teacher.dev?subject=evidenceroom%20feedback"
+      href="mailto:support@teacher.dev?subject=forensicsimulator%20feedback"
     >
-      EMAIL SUPPORT@FORENSICSIMULATOR.COM
+      EMAIL SUPPORT@TEACHER.DEV
     </a>
   </section>
 </InfoPage>
