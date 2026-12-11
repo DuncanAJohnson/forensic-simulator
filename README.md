@@ -8,7 +8,7 @@ to each one:
 | --- | --- | --- |
 | `/evidence-room` | Students | **Evidence Room.** Pick a crime scene, find every piece of evidence in it, and choose how to package each item. The clock then jumps forward 24 and 72 hours so you can see what your choices did to it. At the end you get an integrity report you can print or save as a PDF and hand in. |
 | `/fingerprint-lab` | Students | **Fingerprint Lab** (coming soon). Classify prints, find minutiae, and compare crime scene prints with suspects. |
-| `/fingerprint-generator` | Teachers | **Fingerprint Generator** (coming soon). Make fingerprint images with answer keys, or build a Fingerprint Lab activity to send to a class. |
+| `/fingerprint-generator` | Teachers | **Fingerprint Generator.** Make fingerprint images to download (loops so far). Answer keys, more patterns and Fingerprint Lab activities are coming. |
 
 There is no database and no sign-in. Everything a student sees comes from files
 in this repository.
@@ -29,6 +29,26 @@ Then open the site on port `8000`.
 | `bun run build` | Builds the finished site into `dist/`, one HTML file per page |
 | `bun run test` | Runs the automated tests |
 | `bun run preview` | Serves the built site |
+
+## How fingerprints are made
+
+Prints are drawn by the site itself, never taken from real people (see
+`src/lib/fingerprints/`). Each print is rebuilt from a seed number, so the same
+seed always gives exactly the same print:
+
+1. **Ridge flow** (`orientation.ts`): cores and deltas set which way ridges run
+   at every point, with a gentle arch over the fingertip.
+2. **Ridges** (`ridges.ts`): random speckle is filtered again and again with a
+   striped filter turned to the ridge flow until it becomes ridges. Ridge
+   endings and forks appear naturally where ridges spread or squeeze.
+3. **Answer key** (`minutiae.ts`, `ridgeCount.ts`): ridges are thinned to
+   lines and traced to find and name every minutia, and the ridges between
+   each core and delta are counted.
+4. **Image** (`render.ts`): ridges are inked onto a fingertip shape.
+
+The tests in `src/lib/fingerprints/` check the minutiae finder and ridge counter
+on small hand-drawn pictures, and check whole prints. One test pins a print
+exactly: if it fails, a change has altered every print already shared.
 
 ## Evidence Room
 

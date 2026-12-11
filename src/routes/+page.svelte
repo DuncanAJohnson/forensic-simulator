@@ -35,7 +35,6 @@
       href: "/fingerprint-generator",
       blurb:
         "Make realistic fingerprints of any pattern type, with answer keys, for your own worksheets. Or build a Fingerprint Lab activity and send your class a link.",
-      comingSoon: true,
     },
   ];
 
