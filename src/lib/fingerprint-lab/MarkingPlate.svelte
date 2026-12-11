@@ -17,6 +17,7 @@
 </script>
 
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import PrintCanvas from "#lib/fingerprints/PrintCanvas.svelte";
   import type { Print } from "#lib/fingerprints/types.ts";
 
@@ -35,9 +36,16 @@
     onmove?: (index: number, at: Point) => void;
     /** False to only look: the marks are the app's, not the student's. */
     editable?: boolean;
+    /** Drawn over the print and zoomed with it, under the marks: e.g. an overlay. */
+    over?: Snippet;
+    /** When given, dragging the print moves something by this much (in print pixels) instead of panning. */
+    ondragby?: (by: Point) => void;
   }
 
-  let { print, marks, placing, onplace, onremove, onkey, onmove, editable = true }: Props = $props();
+  let { print, marks, placing, onplace, onremove, onkey, onmove, editable = true, over, ondragby }: Props = $props();
+
+  /** Each plate's announcer needs its own id: a Compare question shows two plates. */
+  const statusId = $props.id();
 
   const WIDTH = 320;
   const HEIGHT = 400;
@@ -161,7 +169,10 @@
     if (Math.hypot(now.x - press.start.x, now.y - press.start.y) > DRAG) press.moved = true;
     if (!press.moved) return;
     if (press.dragging !== -1) onmove?.(press.dragging, toPrint(now));
-    else pan = clampPan({ x: pan.x + now.x - previous.x, y: pan.y + now.y - previous.y });
+    else if (ondragby) {
+      const scale = pixelsPerPrintPixel();
+      ondragby({ x: (now.x - previous.x) / scale, y: (now.y - previous.y) / scale });
+    } else pan = clampPan({ x: pan.x + now.x - previous.x, y: pan.y + now.y - previous.y });
   }
 
   function pointerUp(event: PointerEvent) {
@@ -298,13 +309,14 @@
     aria-label={editable
       ? `The print. Tap to mark a ${placing}; tap a mark to take it away${onmove ? ", or drag it to move it" : ""}. With a keyboard: arrow keys move the crosshair (hold Shift for bigger steps), Enter marks a ${placing} or removes the mark under it, [ and ] jump between marks${onmove ? " and arrow keys then move the selected one" : ""}, Delete removes one, plus and minus zoom.`
       : "The print. [ and ] jump between the circled minutiae; plus and minus zoom; arrow keys move the crosshair."}
-    aria-describedby="plate-status"
+    aria-describedby={statusId}
     onkeydown={key}
     onfocus={() => (focused = true)}
     onblur={() => (focused = false)}
   >
     <div class="content" style:transform={`translate(${pan.x}px, ${pan.y}px) scale(${zoom})`}>
       <PrintCanvas {print} scale={4} faded={!print} label="The fingerprint" />
+      {@render over?.()}
       <svg viewBox="0 0 {WIDTH} {HEIGHT}" aria-hidden="true">
         {#each marks as mark, i (i)}
           <g class="mark {mark.tone ?? ''} {mark.verdict ?? ''}" class:selected={i === selected && focused}>
@@ -332,7 +344,7 @@
       </svg>
     </div>
   </div>
-  <p id="plate-status" class="sr-only" aria-live="polite">{message}</p>
+  <p id={statusId} class="sr-only" aria-live="polite">{message}</p>
 </div>
 
 <style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PrintCanvas from "#lib/fingerprints/PrintCanvas.svelte";
   import type { Point, Print } from "#lib/fingerprints/types.ts";
   import type { CompareQuestion } from "./activity.ts";
   import type { MarkMode } from "./classify.ts";
@@ -25,10 +26,23 @@
 
   let { question, prints, answer, result, threshold, position, solved, hasNext, onedit, oncheck, onnext }: Props = $props();
 
-  type Tool = MarkMode | "pair";
+  type Tool = MarkMode | "pair" | "overlay";
   let tool = $state<Tool>("core");
   /** Which known print is beside the unknown print (a lineup has several). */
   let shown = $state(0);
+
+  /**
+   * The overlay: a see-through copy of the known print laid over the unknown
+   * print, moved (in print pixels) and turned (in degrees) to line them up.
+   * Only for looking; nothing about it is graded or saved.
+   */
+  let overlay = $state({ on: false, x: 0, y: 0, angle: 0, opacity: 50 });
+  const resetOverlay = () => Object.assign(overlay, { x: 0, y: 0, angle: 0, opacity: 50 });
+  function toggleOverlay() {
+    overlay.on = !overlay.on;
+    if (overlay.on) tool = "overlay";
+    else if (tool === "overlay") tool = "pair";
+  }
 
   const lineup = $derived(question.knowns.length > 1);
   /** In a lineup only the unknown print is classified in full. */
@@ -76,6 +90,7 @@
    * if that pair still lacks this end, or starts a new one.
    */
   function place(side: "unknown" | "known", at: Point) {
+    if (tool === "overlay") return;
     if (tool === "pair") {
       const last = work.pairs.at(-1);
       if (last && !last[side]) last[side] = at;
@@ -93,15 +108,20 @@
 
   /** C, D and M switch what the keyboard crosshair marks. */
   function plateKey(key: string) {
-    const picked = ({ c: "core", d: "delta", m: "pair" } as const)[key.toLowerCase()];
+    const lower = key.toLowerCase();
+    if (lower === "o") {
+      toggleOverlay();
+      return true;
+    }
+    const picked = ({ c: "core", d: "delta", m: "pair" } as const)[lower];
     if (!picked) return false;
     tool = picked;
     return true;
   }
 
   const pairsMade = $derived(work.pairs.filter((p) => p.unknown && p.known).length);
-  const placing = $derived(tool === "pair" ? "matching minutia" : tool);
-  const knownTool = $derived(tool === "pair" || classifyKnowns);
+  const placing = $derived(tool === "pair" ? "matching minutia" : tool === "overlay" ? "nothing (moving the overlay)" : tool);
+  const knownTool = $derived(tool === "pair" || (classifyKnowns && tool !== "overlay"));
 
   const feedback = $derived.by((): FeedbackLine[] => {
     if (!result?.complete) return [];
@@ -160,6 +180,11 @@
       <button role="radio" aria-checked={tool === "pair"} onclick={() => (tool = "pair")} aria-keyshortcuts="M">
         <span class="pair-icon" aria-hidden="true"></span> Mark matching minutiae
       </button>
+      {#if overlay.on}
+        <button role="radio" aria-checked={tool === "overlay"} onclick={() => (tool = "overlay")}>
+          <span class="overlay-icon" aria-hidden="true"></span> Move the overlay
+        </button>
+      {/if}
     </div>
 
     {#if lineup}
@@ -181,10 +206,29 @@
             print={prints[0]}
             marks={unknownItems.map((item) => item.mark)}
             {placing}
+            editable={tool !== "overlay"}
             onplace={(at) => place("unknown", at)}
             onremove={(i) => unknownItems[i].remove()}
             onkey={plateKey}
-          />
+            ondragby={overlay.on && tool === "overlay"
+              ? (by) => {
+                  overlay.x += by.x;
+                  overlay.y += by.y;
+                }
+              : undefined}
+          >
+            {#snippet over()}
+              {#if overlay.on && prints[shown + 1]}
+                <div
+                  class="overlay"
+                  style:transform={`translate(${(overlay.x / 320) * 100}%, ${(overlay.y / 400) * 100}%) rotate(${overlay.angle}deg)`}
+                  style:opacity={overlay.opacity / 100}
+                >
+                  <PrintCanvas print={prints[shown + 1]} scale={4} label={`${knownName(shown)}, laid over the unknown print`} />
+                </div>
+              {/if}
+            {/snippet}
+          </MarkingPlate>
           {#if !prints[0]}<p class="working" role="status">Developing the print…</p>{/if}
         </div>
       </figure>
@@ -206,8 +250,36 @@
         </div>
       </figure>
     </div>
+    <div class="overlay-controls">
+      <button class="small-button" aria-pressed={overlay.on} onclick={toggleOverlay} aria-keyshortcuts="O" disabled={!prints[shown + 1]}>
+        {overlay.on ? "Take the overlay away" : `Lay ${lineup ? `suspect ${shown + 1}` : "the known print"} over the unknown print`}
+      </button>
+      {#if overlay.on}
+        <label class="slider">
+          <span>Turn {Math.round(overlay.angle)}°</span>
+          <input type="range" min="-180" max="180" bind:value={overlay.angle} />
+        </label>
+        <label class="slider">
+          <span>See-through {100 - overlay.opacity}%</span>
+          <input type="range" min="10" max="90" bind:value={overlay.opacity} aria-label="Darkness of the overlay" />
+        </label>
+        <label class="slider">
+          <span>Left–right</span>
+          <input type="range" min="-200" max="200" step="1" bind:value={overlay.x} />
+        </label>
+        <label class="slider">
+          <span>Up–down</span>
+          <input type="range" min="-200" max="200" step="1" bind:value={overlay.y} />
+        </label>
+        <button class="small-button" onclick={resetOverlay}>Reset overlay</button>
+      {/if}
+    </div>
+
     <p class="note centered">
-      {#if tool === "pair"}
+      {#if tool === "overlay"}
+        Drag the unknown print to slide the overlay; use the sliders to turn it and make it lighter or darker. The
+        overlay is only for looking: it isn't marked.
+      {:else if tool === "pair"}
         Tap a minutia on one print, then the same minutia on the other, to mark a matching pair. Tap a ring to take
         its pair away.
       {:else if !classifyKnowns}
@@ -215,7 +287,7 @@
       {:else}
         Tap a print to add a mark; tap a mark to take it away. Drag or pinch to move and zoom.
       {/if}
-      <span class="keys">Keyboard: arrows move the crosshair, Enter marks, C, D or M picks core, delta or matching minutiae.</span>
+      <span class="keys">Keyboard: arrows move the crosshair, Enter marks, C, D or M picks core, delta or matching minutiae, O lays the overlay.</span>
     </p>
   </section>
 
@@ -350,6 +422,41 @@
 
   .suspects small {
     font-weight: 400;
+  }
+
+  .overlay {
+    position: absolute;
+    inset: 0;
+    transform-origin: 50% 49%;
+    mix-blend-mode: multiply;
+    pointer-events: none;
+  }
+
+  .overlay :global(canvas) {
+    /* White stays white; dark ridges turn red, to tell them from the print below. */
+    filter: invert(1) sepia(1) saturate(8) hue-rotate(120deg) invert(1);
+  }
+
+  .overlay-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    align-items: end;
+    margin: 14px 18px 0;
+  }
+
+  .slider {
+    display: grid;
+    gap: 2px;
+    min-width: 150px;
+    font: 600 13px var(--display);
+  }
+
+  .overlay-icon {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border: 2px dashed #8a4b0f;
   }
 
   .pair-icon {
