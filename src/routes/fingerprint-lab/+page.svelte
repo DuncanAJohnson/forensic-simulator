@@ -1,163 +1,82 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  // The teacher's home for the Fingerprint Lab: their activities, saved in
+  // this browser and ready to share, and the ready-made ones. Students never
+  // come here: they open an activity from its student link (/fingerprint-lab/a).
+  import { onMount } from "svelte";
   import TopBar from "#lib/components/TopBar.svelte";
-  import { printsOf, sameFinger, type Activity, type Question } from "#lib/fingerprint-lab/activity.ts";
-  import {
-    loadAttempt,
-    NAME_KEY,
-    recordCheck,
-    saveAttempt,
-    startAttempt,
-    type Answer,
-    type Attempt,
-    type Result,
-  } from "#lib/fingerprint-lab/attempt.ts";
-  import { checkClassify, type ClassifyAnswer, type ClassifyResult } from "#lib/fingerprint-lab/classify.ts";
-  import ClassifyQuestion from "#lib/fingerprint-lab/ClassifyQuestion.svelte";
-  import { checkCompare, type CompareAnswer, type CompareResult } from "#lib/fingerprint-lab/compare.ts";
-  import CompareQuestion from "#lib/fingerprint-lab/CompareQuestion.svelte";
-  import { decodeActivity, encodeActivity } from "#lib/fingerprint-lab/link.ts";
-  import {
-    checkFind,
-    checkNames,
-    pickCircled,
-    type MinutiaeAnswer,
-    type MinutiaeResult,
-  } from "#lib/fingerprint-lab/minutiae.ts";
-  import MinutiaeQuestion from "#lib/fingerprint-lab/MinutiaeQuestion.svelte";
-  import PracticeReport from "#lib/fingerprint-lab/PracticeReport.svelte";
+  import CopyLink from "#lib/components/CopyLink.svelte";
+  import Menu from "#lib/components/Menu.svelte";
+  import ShareQr from "#lib/components/ShareQr.svelte";
+  import type { Activity } from "#lib/fingerprint-lab/activity.ts";
+  import BackupMenu from "#lib/fingerprint-lab/BackupMenu.svelte";
+  import { KIND_NAMES } from "#lib/fingerprint-lab/draft.ts";
+  import { downloadPaperPack } from "#lib/fingerprint-lab/downloadPaperPack.ts";
+  import { studentLink } from "#lib/fingerprint-lab/link.ts";
   import { READY_MADE } from "#lib/fingerprint-lab/readyMade.ts";
+  import { deleteActivity, loadActivities, type SavedActivity } from "#lib/fingerprint-lab/savedActivities.ts";
   import "#lib/fingerprints/bench.css";
-  import { makePrint } from "#lib/fingerprints/makePrint.ts";
-  import type { Minutia, Print } from "#lib/fingerprints/types.ts";
 
   const description =
-    "Classify fingerprints, count ridges, name minutiae and compare crime scene prints with suspects in an activity from your teacher.";
+    "Build a fingerprint activity for your class and send it as one link. Students classify prints, find minutiae and compare crime scene prints with suspects.";
 
-  /** Where the page is: reading the link, a broken link, or an activity to work on. */
-  let activity = $state.raw<Activity | null | "loading">("loading");
-  /** The link's code, which names this activity's saved attempt. */
-  let code = "";
-  let attempt = $state<Attempt | null>(null);
-  let name = $state("");
-  let view = $state<"work" | "report">("work");
-  let results = $state<(Result | null)[]>([]);
-  let current = $state(0);
-  /** Each question's prints (see printsOf), null until drawn. */
-  let prints = $state.raw<(Print | null)[][]>([]);
+  let activities = $state<SavedActivity[]>([]);
+  let loaded = $state(false);
+  let origin = $state("");
+  let justSaved = $state<string | null>(null);
+  /** Whether the activity just saved was an edit, so links sent before are out of date. */
+  let justEdited = $state(false);
+  /** What's happening with a paper version, by activity title. */
+  let paper = $state<{ title: string; text: string } | null>(null);
 
-  /** Which open() is current, so prints still drawing for an earlier link are dropped. */
-  let opening = 0;
-
-  function open() {
-    const token = ++opening;
-    code = window.location.hash.slice(1);
-    const opened = decodeActivity(code);
-    activity = opened;
-    if (!opened) return;
-    const count = opened.questions.length;
-    attempt = loadAttempt(localStorage, code, count);
-    name = attempt?.name ?? localStorage.getItem(NAME_KEY) ?? "";
-    results = Array(count).fill(null);
-    prints = opened.questions.map((q) => printsOf(q).map(() => null));
-    current = attempt ? Math.max(0, attempt.work.findIndex((w) => !w.solved)) : 0;
-    view = "work";
-    // Draw the prints one after another, in order, in the background.
-    opened.questions.forEach((question, i) =>
-      printsOf(question).forEach((ref, k) =>
-        makePrint(ref.settings, ref.seed).then((print) => {
-          if (token !== opening) return;
-          prints = prints.map((row, j) => (j === i ? row.map((p, l) => (l === k ? print : p)) : row));
-        }),
-      ),
-    );
-  }
-
-  // Open the link once the page is in the browser. `untrack` stops this from
-  // re-running (and starting over) every time the state that open() reads changes.
-  $effect(() => {
-    untrack(open);
-    window.addEventListener("hashchange", open);
-    return () => window.removeEventListener("hashchange", open);
+  onMount(() => {
+    // Student links used to open here. Send any old one on to the student page.
+    if (location.hash.length > 1) {
+      location.replace(`/fingerprint-lab/a${location.hash}`);
+      return;
+    }
+    origin = location.origin;
+    activities = load();
+    const params = new URLSearchParams(location.search);
+    justSaved = params.get("saved");
+    justEdited = params.has("edited");
+    if (justSaved) history.replaceState(history.state, "", location.pathname);
+    loaded = true;
   });
 
-  // Keep the attempt on this device after every change, so a reload loses nothing.
-  $effect(() => {
-    if (attempt) saveAttempt(localStorage, code, $state.snapshot(attempt));
-  });
-
-  const questions = $derived(activity && activity !== "loading" ? activity.questions : []);
-
-  function start(event: SubmitEvent) {
-    event.preventDefault();
-    if (!questions.length || !name.trim()) return;
+  function load() {
     try {
-      localStorage.setItem(NAME_KEY, name.trim());
+      return loadActivities(localStorage);
     } catch {
-      // The name just won't be filled in next time.
+      return [];
     }
-    attempt = startAttempt(name.trim(), questions);
   }
 
-  /** The minutiae a "name the circled ones" question circles, once its print is drawn. */
-  const circledFor = (question: Question, print: Print | null): Minutia[] =>
-    question.kind === "minutiae" && question.style === "name" && print
-      ? pickCircled(print.answerKey, question.count, question.kinds, question.print.seed)
-      : [];
+  function remove(saved: SavedActivity) {
+    if (!confirm(`Delete "${saved.activity.title}"? Links you've already sent will keep working.`)) return;
+    deleteActivity(localStorage, saved.id);
+    activities = load();
+  }
 
-  const question = $derived(questions[current]);
-  const questionPrints = $derived(prints[current] ?? []);
-  const print = $derived(questionPrints[0] ?? null);
-  const ready = $derived(questionPrints.length > 0 && questionPrints.every(Boolean));
-  const circled = $derived(question ? circledFor(question, print) : []);
-  const solved = (i: number) => attempt?.work[i].solved ?? false;
-  const allSolved = $derived(!!attempt && attempt.work.every((w) => w.solved));
+  const linkTo = (activity: Activity) => (origin ? studentLink(origin, activity) : "");
 
-  /** Any change to the answer clears the last check, ready to check again. */
-  const edited = () => (results[current] = null);
+  function summary(activity: Activity) {
+    const count = activity.questions.length;
+    const kinds = (["classify", "minutiae", "compare"] as const).filter((kind) =>
+      activity.questions.some((q) => q.kind === kind),
+    );
+    return `${count} ${count === 1 ? "question" : "questions"} · ${kinds.map((k) => KIND_NAMES[k]).join(", ")}`;
+  }
 
-  function grade(answer: Answer): Result {
-    const key = print!.answerKey;
-    if (question.kind === "classify") return checkClassify(key, answer as ClassifyAnswer);
-    if (question.kind === "compare") {
-      const [unknown, ...knowns] = questionPrints as Print[];
-      const side = (p: Print) => ({ key: p.answerKey, rotation: p.rotation });
-      return checkCompare(
-        side(unknown),
-        knowns.map((p, i) => ({ side: side(p), sameFinger: sameFinger(question, i) })),
-        answer as CompareAnswer,
-        { threshold: (activity as Activity).matchThreshold, classifyKnowns: question.knowns.length === 1 },
-      );
+  async function paperVersion(activity: Activity) {
+    if (paper?.text.startsWith("Making")) return;
+    const show = (text: string) => (paper = { title: activity.title, text });
+    try {
+      await downloadPaperPack($state.snapshot(activity) as Activity, (done, total) => show(`Making the paper version: ${done} of ${total} images…`));
+      show("Paper version downloaded. Unzip it to print the prints and answer keys.");
+    } catch {
+      show("Sorry, the paper version couldn't be made in this browser.");
     }
-    const { names, marks } = answer as MinutiaeAnswer;
-    return question.style === "name" ? checkNames(circled, names) : checkFind(key, marks, question.count);
   }
-
-  function check() {
-    if (!ready || !attempt) return;
-    const given = $state.snapshot(attempt.answers[current]);
-    const checked = grade(given);
-    results[current] = checked;
-    attempt = recordCheck($state.snapshot(attempt), current, given, checked);
-  }
-
-  function go(index: number) {
-    current = index;
-    view = "work";
-  }
-
-  const howMany = (kind: Question["kind"]) => questions.filter((q) => q.kind === kind).length;
-  const summary = $derived(
-    [
-      [howMany("classify"), "print to classify", "prints to classify"],
-      [howMany("minutiae"), "minutiae question", "minutiae questions"],
-      [howMany("compare"), "comparison", "comparisons"],
-    ]
-      .filter(([n]) => n)
-      .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
-      .join(", ")
-      .replace(/, ([^,]*)$/, " and $1"),
-  );
 </script>
 
 <svelte:head>
@@ -169,224 +88,311 @@
 
 <TopBar back={{ href: "/", label: "← ALL SIMULATIONS" }} />
 
+{#snippet count(activity: Activity, filled: boolean)}
+  <span class="qcount" class:filled aria-hidden="true">
+    <b>{activity.questions.length}</b>
+    <small>{activity.questions.length === 1 ? "Q" : "Qs"}</small>
+  </span>
+{/snippet}
+
+{#snippet paperNote(activity: Activity)}
+  {#if paper && paper.title === activity.title}<p class="status" role="status">{paper.text}</p>{/if}
+{/snippet}
+
 <main class="bench">
-  {#if activity === "loading"}
-    <p class="note centered">Opening the activity…</p>
-  {:else if activity === null}
-    <header class="bench-heading">
-      <p class="eyebrow">For students</p>
-      <h1 tabindex="-1">FINGERPRINT LAB</h1>
-      <p class="lead">
-        To start, open the link your teacher gave you. This page needs the whole link, including the
-        long part after the <b>#</b>. If you copied it, check nothing was cut off.
-      </p>
+  <div class="page">
+    <header class="top">
+      <div>
+        <p class="eyebrow">For teachers</p>
+        <h1 tabindex="-1">FINGERPRINT LAB</h1>
+      </div>
+      <div class="top-actions">
+        <BackupMenu onrestored={() => (activities = load())} />
+        <a class="btn btn-primary" href="/fingerprint-lab/build">+ New activity</a>
+      </div>
     </header>
-    <section class="try" aria-labelledby="try-heading">
-      <h2 id="try-heading">Or try a ready-made activity</h2>
-      <ul>
+
+    {#if loaded && activities.length === 0}
+      <section class="tile intro" aria-labelledby="intro-heading">
+        <h2 id="intro-heading">Make an activity for your class</h2>
+        <ol class="steps">
+          <li><b>Pick the questions.</b> Classify prints, find minutiae, or compare a crime scene print with suspects.</li>
+          <li><b>Save it.</b> It stays in this browser, ready to use again next year.</li>
+          <li><b>Send one link.</b> Students open it on any device and check their own answers. No logins.</li>
+        </ol>
+        <a class="btn btn-primary btn-big" href="/fingerprint-lab/build">Make an activity</a>
+        <p class="note">Or start with one of the ready-made activities below.</p>
+      </section>
+    {:else if loaded}
+      <section aria-labelledby="yours-heading">
+        <h2 id="yours-heading">Your activities</h2>
+        <ul class="tile rows">
+          {#each activities as saved (saved.id)}
+            {@const a = saved.activity}
+            {@const link = linkTo(a)}
+            <li class:fresh={justSaved === saved.id}>
+              <div class="row">
+                {@render count(a, true)}
+                <div class="what">
+                  <a class="title" href="/fingerprint-lab/build?id={saved.id}">{a.title}</a>
+                  <p>
+                    {summary(a)}
+                    {#if justSaved === saved.id}· <b class="saved">Saved</b>{/if}
+                  </p>
+                  {#if justSaved === saved.id && justEdited}
+                    <p class="warn">Students need the new link to see your changes. Links you sent before still open the old version.</p>
+                  {/if}
+                </div>
+                <div class="share">
+                  <ShareQr title={a.title} {link} />
+                  <CopyLink {link} />
+                  <Menu
+                    label="More for {a.title}"
+                    triggerClass="btn btn-icon"
+                    items={[
+                      { label: "Edit", href: `/fingerprint-lab/build?id=${saved.id}` },
+                      { label: "Try it as a student", href: link, newTab: true },
+                      { label: "Download a paper version", onselect: () => paperVersion(a) },
+                      { label: "Delete", onselect: () => remove(saved), danger: true },
+                    ]}
+                  >
+                    {#snippet trigger()}⋯{/snippet}
+                  </Menu>
+                </div>
+              </div>
+              {@render paperNote(a)}
+            </li>
+          {/each}
+        </ul>
+        <p class="note below">Saved in this browser only. Use Backup to keep a copy or move them to another computer.</p>
+      </section>
+    {/if}
+
+    <section aria-labelledby="ready-heading">
+      <h2 id="ready-heading">Ready-made activities</h2>
+      <p class="note">Send one as it is, or make a copy to change.</p>
+      <ul class="tile rows">
         {#each READY_MADE as ready (ready.slug)}
+          {@const a = ready.activity}
+          {@const link = linkTo(a)}
           <li>
-            <a href={`#${encodeActivity(ready.activity)}`}>{ready.activity.title}</a>
-            <span>{ready.blurb}</span>
+            <div class="row">
+              {@render count(a, false)}
+              <div class="what">
+                <h3 class="title">{a.title}</h3>
+                <p>{ready.blurb}</p>
+              </div>
+              <div class="share">
+                <ShareQr title={a.title} {link} />
+                <CopyLink {link} />
+                <Menu
+                  label="More for {a.title}"
+                  triggerClass="btn btn-icon"
+                  items={[
+                    { label: "Try it as a student", href: link, newTab: true },
+                    { label: "Make a copy to edit", href: `/fingerprint-lab/build?sample=${ready.slug}` },
+                    { label: "Download a paper version", onselect: () => paperVersion(a) },
+                  ]}
+                >
+                  {#snippet trigger()}⋯{/snippet}
+                </Menu>
+              </div>
+            </div>
+            {@render paperNote(a)}
           </li>
         {/each}
       </ul>
     </section>
-  {:else if !attempt}
-    <header class="bench-heading">
-      <p class="eyebrow">Fingerprint Lab</p>
-      <h1 tabindex="-1">{activity.title.toUpperCase()}</h1>
-      <p class="lead">
-        {summary[0].toUpperCase() + summary.slice(1)}. Check each answer as you go and try again as
-        often as you like. At the end you can print a practice report to hand in.
-      </p>
-    </header>
-    <form class="controls start" onsubmit={start}>
-      <label class="field">
-        <span>Your name</span>
-        <input type="text" bind:value={name} autocomplete="name" maxlength="60" required />
-      </label>
-      <p class="note">Your name goes on your practice report. It stays on this device.</p>
-      <button class="primary-button" disabled={!name.trim()}>START <b>→</b></button>
-    </form>
-  {:else if view === "report"}
-    <PracticeReport {activity} {attempt} onback={() => (view = "work")} />
-  {:else}
-    <header class="bench-heading">
-      <p class="eyebrow">Fingerprint Lab · {attempt.name}</p>
-      <h1 tabindex="-1">{activity.title.toUpperCase()}</h1>
-    </header>
 
-    <nav class="question-nav" aria-label="Questions">
-      {#each questions as _, i (i)}
-        <button
-          class:solved={solved(i)}
-          aria-current={i === current ? "step" : undefined}
-          aria-label={`Question ${i + 1}${solved(i) ? ", done" : ""}`}
-          onclick={() => go(i)}>{solved(i) ? "✓" : i + 1}</button
-        >
-      {/each}
-      <button class="report-link" onclick={() => (view = "report")}>Practice report</button>
-    </nav>
-
-    {#if allSolved}
-      <div class="done-banner" role="status">
-        <p><b>All done!</b> Every question is right. Print your practice report to hand in.</p>
-        <button class="primary-button" onclick={() => (view = "report")}>SEE MY REPORT <b>→</b></button>
-      </div>
-    {/if}
-
-    {#key current}
-      {#if question.kind === "classify"}
-        <ClassifyQuestion
-          {print}
-          answer={attempt.answers[current] as ClassifyAnswer}
-          result={results[current] as ClassifyResult | null}
-          position={`QUESTION ${current + 1} OF ${questions.length}`}
-          solved={solved(current)}
-          hasNext={current < questions.length - 1}
-          onedit={edited}
-          oncheck={check}
-          onnext={() => go(current + 1)}
-        />
-      {:else if question.kind === "compare"}
-        <CompareQuestion
-          {question}
-          prints={questionPrints}
-          answer={attempt.answers[current] as CompareAnswer}
-          result={results[current] as CompareResult | null}
-          threshold={activity.matchThreshold}
-          position={`QUESTION ${current + 1} OF ${questions.length}`}
-          solved={solved(current)}
-          hasNext={current < questions.length - 1}
-          onedit={edited}
-          oncheck={check}
-          onnext={() => go(current + 1)}
-        />
-      {:else}
-        <MinutiaeQuestion
-          {question}
-          {print}
-          {circled}
-          answer={attempt.answers[current] as MinutiaeAnswer}
-          result={results[current] as MinutiaeResult | null}
-          position={`QUESTION ${current + 1} OF ${questions.length}`}
-          solved={solved(current)}
-          hasNext={current < questions.length - 1}
-          onedit={edited}
-          oncheck={check}
-          onnext={() => go(current + 1)}
-        />
-      {/if}
-    {/key}
-  {/if}
+    <p class="elsewhere">
+      Need fingerprint images for a worksheet instead? <a href="/fingerprint-generator">Use the Fingerprint Generator →</a>
+    </p>
+  </div>
 </main>
 
 <style>
-  .try {
-    max-width: 720px;
+  .page {
+    display: grid;
+    gap: 40px;
+    max-width: 880px;
     margin: 0 auto;
   }
 
-  .try h2 {
-    font: 400 28px var(--display);
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
   }
 
-  .try ul {
+  .top h1 {
+    margin: 0;
+  }
+
+  .top-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  h2 {
+    margin: 0 0 12px;
+    font: 700 30px var(--display);
+  }
+
+  section > .note {
+    margin: -6px 0 12px;
+  }
+
+  section > .note.below {
+    margin: 10px 0 0;
+  }
+
+  .intro {
+    display: grid;
+    justify-items: start;
+    gap: 16px;
+    padding: clamp(20px, 4vw, 32px);
+  }
+
+  .intro h2 {
+    margin: 0;
+  }
+
+  .steps {
+    display: grid;
+    gap: 10px;
+    max-width: 620px;
+    margin: 0;
+    padding-left: 22px;
+    font-size: 17px;
+    line-height: 1.45;
+  }
+
+  .rows {
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .try li {
+  .rows > li {
+    border-bottom: 1px solid #d5d9d1;
+  }
+
+  .rows > li:last-child {
+    border-bottom: 0;
+  }
+
+  .rows > li.fresh {
+    background: #eef7e3;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 16px;
+  }
+
+  .qcount {
     display: grid;
-    gap: 2px;
-    padding: 12px 0;
-    border-top: 1px solid #c9cfc8;
+    place-items: center;
+    flex: none;
+    width: 52px;
+    height: 52px;
+    border: 2px solid var(--ink);
+    background: #eef0ea;
+    line-height: 1;
+  }
+
+  .qcount.filled {
+    background: var(--acid);
+  }
+
+  .qcount b {
+    font: 800 22px var(--display);
+  }
+
+  .qcount small {
+    margin-top: -8px;
+    font: 600 9px var(--mono);
+    letter-spacing: 0.1em;
+  }
+
+  .what {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .title {
+    display: block;
+    margin: 0;
+    color: var(--ink);
+    font: 700 21px var(--display);
+    letter-spacing: 0.01em;
+    text-decoration: none;
+  }
+
+  a.title:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .what p {
+    margin: 2px 0 0;
+    color: #5d6b60;
+    font-size: 15px;
+    line-height: 1.4;
+  }
+
+  .what .warn {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .saved {
+    color: #1b6a32;
+  }
+
+  .share {
+    display: flex;
+    flex: none;
+    gap: 6px;
+  }
+
+  .status {
+    margin: 0;
+    padding: 0 16px 12px 84px;
+    color: #3a433c;
+    font-size: 14px;
+  }
+
+  .elsewhere {
+    margin: 0;
+    color: #3a433c;
     font-size: 16px;
   }
 
-  .try a {
+  .elsewhere a {
     color: var(--ink);
-    font: 600 20px var(--display);
+    font-weight: 600;
   }
 
-  .question-nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    max-width: 1080px;
-    margin: 0 auto 18px;
-  }
+  @media (max-width: 640px) {
+    .row {
+      flex-wrap: wrap;
+    }
 
-  .question-nav button {
-    min-width: 40px;
-    height: 40px;
-    color: var(--ink);
-    border: 1px solid #9aa29b;
-    background: #fff;
-    font: 600 13px var(--mono);
-    cursor: pointer;
-  }
+    .what {
+      flex-basis: calc(100% - 68px);
+    }
 
-  .question-nav .report-link {
-    margin-left: auto;
-    padding: 0 14px;
-    font-size: 11px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-  }
+    .share {
+      padding-left: 68px;
+    }
 
-  .start {
-    max-width: 420px;
-    margin: 0 auto;
-  }
-
-  .field {
-    display: grid;
-    gap: 6px;
-    margin-bottom: 4px;
-    font: 600 17px var(--display);
-  }
-
-  .field input {
-    padding: 10px 12px;
-    border: 1px solid #9aa29b;
-    font: 400 17px var(--serif);
-  }
-
-  .start .primary-button {
-    width: 100%;
-    margin-top: 18px;
-  }
-
-  .done-banner {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 24px;
-    align-items: center;
-    justify-content: space-between;
-    max-width: 1080px;
-    margin: 0 auto 18px;
-    padding: 14px 18px;
-    background: #e6f3e2;
-    border: 1px solid #1b8a3a;
-  }
-
-  .done-banner p {
-    margin: 0;
-    font-size: 17px;
-  }
-
-  .question-nav button.solved {
-    color: #1b6a32;
-    border-color: #1b8a3a;
-    background: #e6f3e2;
-  }
-
-  .question-nav button[aria-current="step"] {
-    color: var(--paper);
-    border-color: var(--ink);
-    background: var(--ink);
+    .status {
+      padding-left: 16px;
+    }
   }
 </style>

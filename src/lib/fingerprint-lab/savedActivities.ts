@@ -85,7 +85,7 @@ export type Backup = { ok: true; activities: StoredActivity[] } | { ok: false; e
 
 /** Reads and checks a backup file. Nothing is saved until it's merged. */
 export function readBackup(text: string): Backup {
-  const notOurs = { ok: false, error: "This file isn't a Fingerprint Generator backup." } as const;
+  const notOurs = { ok: false, error: "This file isn't a Fingerprint Lab backup." } as const;
   let file: { format?: unknown; version?: unknown; activities?: unknown };
   try {
     file = JSON.parse(text);

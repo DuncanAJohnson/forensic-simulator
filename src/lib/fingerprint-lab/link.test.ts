@@ -120,7 +120,7 @@ describe("student links", () => {
 
   it("puts the activity after the # of the Fingerprint Lab address", () => {
     expect(studentLink("https://forensicsimulator.com", activity)).toBe(
-      `https://forensicsimulator.com/fingerprint-lab#${encodeActivity(activity)}`,
+      `https://forensicsimulator.com/fingerprint-lab/a#${encodeActivity(activity)}`,
     );
   });
 

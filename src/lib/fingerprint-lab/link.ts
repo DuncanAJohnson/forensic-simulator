@@ -182,5 +182,5 @@ export function decodeActivity(text: string): Activity | null {
 
 /** The full student link for an activity, on this site's address. */
 export function studentLink(origin: string, activity: Activity): string {
-  return `${origin}/fingerprint-lab#${encodeActivity(activity)}`;
+  return `${origin}/fingerprint-lab/a#${encodeActivity(activity)}`;
 }

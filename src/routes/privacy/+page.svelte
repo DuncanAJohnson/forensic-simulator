@@ -29,7 +29,7 @@
       device, and reloading the page simply starts a fresh case.
     </p>
     <p>
-      The Fingerprint Generator saves the activities a teacher builds in that teacher's own browser
+      The Fingerprint Lab saves the activities a teacher builds in that teacher's own browser
       (its local storage), and nowhere else. They never reach our servers. A teacher can download a
       backup file of them and restore it on another computer; clearing the browser's site data
       deletes them. A Fingerprint Lab activity travels entirely inside its student link.

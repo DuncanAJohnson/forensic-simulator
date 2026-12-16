@@ -1,8 +1,8 @@
 import type { MinutiaKind, PrintSettings } from "#lib/fingerprints/types.ts";
 
 /**
- * A Fingerprint Lab activity: what a teacher builds in the Fingerprint
- * Generator and sends to a class as a student link (GLOSSARY.md, ADR 0003).
+ * A Fingerprint Lab activity: what a teacher builds in the Fingerprint Lab
+ * and sends to a class as a student link (GLOSSARY.md, ADR 0003).
  */
 
 /** Which print a question shows: rebuilt exactly from its seed and settings. */

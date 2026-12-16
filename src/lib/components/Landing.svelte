@@ -20,20 +20,20 @@
       blurb:
         "Search a crime scene, collect every item and choose how to package it. Then see what your choices did to the evidence 72 hours later.",
     },
-    {
-      name: "Fingerprint Lab",
-      href: "/fingerprint-lab",
-      blurb:
-        "Classify prints, mark cores and deltas, count ridges, find minutiae, and decide whether a crime scene print matches a suspect. Open it from your teacher's link, or try a ready-made activity.",
-    },
   ];
 
   const forTeachers: Tool[] = [
     {
+      name: "Fingerprint Lab",
+      href: "/fingerprint-lab",
+      blurb:
+        "Build an activity and send your class one link. Students classify prints, find minutiae and decide whether a crime scene print matches a suspect, checking their own answers. Or use a ready-made activity.",
+    },
+    {
       name: "Fingerprint Generator",
       href: "/fingerprint-generator",
       blurb:
-        "Make realistic fingerprints of any pattern type, with answer keys, for your own worksheets. Or build a Fingerprint Lab activity and send your class a link.",
+        "Make realistic fingerprint images of any pattern type, with answer keys, for your own worksheets and slides.",
     },
   ];
 

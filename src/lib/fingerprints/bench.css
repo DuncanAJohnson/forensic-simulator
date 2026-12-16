@@ -361,7 +361,71 @@
   .bench .lab {
     grid-template-columns: 1fr;
   }
+}
 
 .bench .centered {
   text-align: center;
+}
+
+/* Buttons for the teacher's screens: plain, icon-only, and the one main action. */
+.bench .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 14px;
+  color: var(--ink);
+  border: 1px solid #9aa29b;
+  background: #fff;
+  font: 600 11px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bench .btn:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: #f4f8dc;
+}
+
+.bench .btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.bench .btn-icon {
+  width: 40px;
+  padding: 0;
+  font-size: 18px;
+  letter-spacing: 0;
+}
+
+.bench .btn-primary {
+  border-color: var(--ink);
+  background: var(--acid);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.bench .btn-primary:hover:not(:disabled) {
+  background: #c3d42f;
+}
+
+.bench .btn-big {
+  min-height: 52px;
+  padding: 12px 22px;
+  font-size: 13px;
+}
+
+.bench .btn-danger {
+  color: #a3221b;
+}
+
+/* A white panel on the bench. */
+.bench .tile {
+  background: #fff;
+  border: 1px solid #c9cec5;
+  box-shadow: 0 1px 0 #0000000d, 0 10px 24px -18px #0000004d;
 }

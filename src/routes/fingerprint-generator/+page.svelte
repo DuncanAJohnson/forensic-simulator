@@ -1,7 +1,6 @@
 <script lang="ts">
   import TopBar from "#lib/components/TopBar.svelte";
   import "#lib/fingerprints/bench.css";
-  import GeneratorTabs from "#lib/fingerprints/GeneratorTabs.svelte";
   import {
     defaultCloseUpCenter,
     downloadPrint,
@@ -28,19 +27,17 @@
   // "Random" picks the pattern from the seed, so each new print can be any of them.
   const subtype = $derived(choice === "random" ? SUBTYPES[seed % SUBTYPES.length] : choice);
 
+  const PATTERN_GROUPS: [string, PatternSubtype[]][] = [
+    ["Loops", ["left-loop", "right-loop"]],
+    ["Whorls", ["plain-whorl", "central-pocket-loop-whorl", "double-loop-whorl"]],
+    ["Arches", ["plain-arch", "tented-arch"]],
+  ];
   const MESSES = [
-    ["partial", "Partial", "part of the print is missing"],
-    ["smudged", "Smudged", "some ridges are smeared"],
-    ["rotated", "Rotated", "the print is turned"],
+    ["partial", "Partial"],
+    ["smudged", "Smudged"],
+    ["rotated", "Rotated"],
   ] as const;
-  let chosenCondition = $state<Condition>({ partial: false, smudged: false, rotated: false });
-  let randomCondition = $state(false);
-  // A random condition also comes from the seed: any mix, including clean.
-  const condition = $derived<Condition>(
-    randomCondition
-      ? { partial: ((seed >>> 3) & 1) === 1, smudged: ((seed >>> 4) & 1) === 1, rotated: ((seed >>> 5) & 1) === 1 }
-      : chosenCondition,
-  );
+  let condition = $state<Condition>({ partial: false, smudged: false, rotated: false });
   const conditionLabel = $derived(
     MESSES.filter(([key]) => condition[key]).map(([, name]) => name.toUpperCase()).join(" · ") || "CLEAN",
   );
@@ -135,55 +132,53 @@
     <p class="eyebrow">For teachers</p>
     <h1 tabindex="-1">FINGERPRINT GENERATOR</h1>
     <p class="lead">
-      Make a fingerprint of the pattern you want, then download it for your own worksheets. Every
-      print is new, so your students won't find it online.
+      Make a fingerprint image for a worksheet, quiz or slide. Every print is new, so your students won't find
+      it online.
+    </p>
+    <p class="elsewhere">
+      Want students to work on prints on screen and check their own answers?
+      <a href="/fingerprint-lab">Make a Fingerprint Lab activity →</a>
     </p>
   </header>
 
-  <GeneratorTabs />
-
   <div class="workspace">
     <section class="controls" aria-label="Print settings">
-      <fieldset>
-        <legend>Pattern</legend>
-        {#each [...SUBTYPES, "random" as const] as option (option)}
-          <label class="choice">
-            <input type="radio" name="subtype" value={option} bind:group={choice} onchange={() => (seed = newSeed())} />
-            <span>{option === "random" ? "Random pattern" : SUBTYPE_NAMES[option]}</span>
-          </label>
-        {/each}
-      </fieldset>
+      <label class="setting">
+        <span class="label">Pattern</span>
+        <select bind:value={choice} onchange={() => (seed = newSeed())}>
+          {#each PATTERN_GROUPS as [group, options] (group)}
+            <optgroup label={group}>
+              {#each options as option (option)}<option value={option}>{SUBTYPE_NAMES[option]}</option>{/each}
+            </optgroup>
+          {/each}
+          <option value="random">Any pattern (surprise me)</option>
+        </select>
+      </label>
 
-      <fieldset>
-        <legend>Condition</legend>
-        <p class="note">Leave these off for a clean inked print. Cores and deltas always stay in view.</p>
-        {#each MESSES as [key, name, hint] (key)}
-          <label class="toggle">
-            <input type="checkbox" bind:checked={chosenCondition[key]} disabled={randomCondition} />
-            <span>{name} <small>{hint}</small></span>
-          </label>
-        {/each}
-        <label class="toggle">
-          <input type="checkbox" bind:checked={randomCondition} onchange={() => (seed = newSeed())} />
-          <span>Random condition</span>
-        </label>
-      </fieldset>
+      <div class="setting">
+        <span class="label" id="condition-label">Condition</span>
+        <div class="chips" role="group" aria-labelledby="condition-label">
+          {#each MESSES as [key, name] (key)}
+            <label class="chip"><input type="checkbox" bind:checked={condition[key]} />{name}</label>
+          {/each}
+        </div>
+        <p class="note">Leave all off for a clean inked print.</p>
+      </div>
 
-      <fieldset>
-        <legend>Image</legend>
-        <label class="choice">
-          <input type="radio" name="style" value="classic" bind:group={style} />
-          <span>Classic <small>the whole fingertip</small></span>
-        </label>
-        <label class="choice">
-          <input type="radio" name="style" value="magnified" bind:group={style} />
-          <span>Magnified <small>a close-up for minutiae</small></span>
-        </label>
-      </fieldset>
+      <div class="setting">
+        <span class="label" id="style-label">Image</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="style-label">
+          <label><input type="radio" name="style" value="classic" bind:group={style} />Whole print</label>
+          <label><input type="radio" name="style" value="magnified" bind:group={style} />Close-up</label>
+        </div>
+        <p class="note">
+          {style === "classic" ? "The whole fingertip, for classifying." : "A magnified area, for spotting minutiae."}
+        </p>
+      </div>
 
       {#if style === "magnified" && print}
-        <fieldset>
-          <legend>Close-up area</legend>
+        <div class="setting">
+          <span class="label">Close-up area</span>
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <canvas class="locator" bind:this={locator} onclick={moveCloseUp}>
             The whole print, with the close-up area outlined
@@ -191,45 +186,19 @@
           <p class="note">Click the print to move the close-up, or use the sliders.</p>
           <label class="slider">
             <span>Across</span>
-            <input
-              type="range"
-              min={MAGNIFIED_SIZE / 2}
-              max={print.width - MAGNIFIED_SIZE / 2}
-              bind:value={closeUp.x}
-            />
+            <input type="range" min={MAGNIFIED_SIZE / 2} max={print.width - MAGNIFIED_SIZE / 2} bind:value={closeUp.x} />
           </label>
           <label class="slider">
             <span>Down</span>
-            <input
-              type="range"
-              min={MAGNIFIED_SIZE / 2}
-              max={print.height - MAGNIFIED_SIZE / 2}
-              bind:value={closeUp.y}
-            />
+            <input type="range" min={MAGNIFIED_SIZE / 2} max={print.height - MAGNIFIED_SIZE / 2} bind:value={closeUp.y} />
           </label>
-        </fieldset>
+        </div>
       {/if}
 
-      <label class="toggle">
+      <label class="toggle answer-toggle">
         <input type="checkbox" bind:checked={answers} />
-        <span>Show the answer key</span>
+        <span>Show the answer key <small>cores, deltas, ridge count and minutiae</small></span>
       </label>
-
-      <div class="actions">
-        <button class="secondary-button bench-button" onclick={() => (seed = newSeed())} disabled={busy}>
-          NEW PRINT
-        </button>
-        <button class="primary-button" onclick={() => download(false)} disabled={busy || !print}>
-          DOWNLOAD IMAGE <b>↓</b>
-        </button>
-        <button class="secondary-button bench-button" onclick={() => download(true)} disabled={busy || !print}>
-          DOWNLOAD ANSWER KEY ↓
-        </button>
-      </div>
-      <p class="note">
-        PNG, {sizeNote}, sharp enough to print a full page. The answer key marks the cores, deltas,
-        ridge count and every minutia.
-      </p>
     </section>
 
     <section class="specimen" aria-label="Print preview">
@@ -249,11 +218,126 @@
           <p class="working" role="alert">That print couldn't be drawn. Try New print.</p>
         {/if}
       </div>
+      <div class="bar">
+        <button class="btn" onclick={() => (seed = newSeed())} disabled={busy}>↻ New print</button>
+        <span class="spacer"></span>
+        <button class="btn" onclick={() => download(true)} disabled={busy || !print}>Answer key ↓</button>
+        <button class="btn btn-primary" onclick={() => download(false)} disabled={busy || !print}>Download image ↓</button>
+      </div>
+      <p class="size">PNG, {sizeNote}, sharp enough to print a full page.</p>
     </section>
   </div>
 </main>
 
 <style>
+  .elsewhere {
+    margin: 14px 0 0;
+    color: #3a433c;
+    font-size: 15px;
+  }
+
+  .elsewhere a {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .controls {
+    display: grid;
+    gap: 22px;
+  }
+
+  .setting {
+    display: grid;
+    gap: 8px;
+  }
+
+  .setting .note {
+    margin: 0;
+  }
+
+  .label {
+    color: #5d6b60;
+    font: 600 10px var(--mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  select {
+    width: 100%;
+    padding: 9px 10px;
+    color: var(--ink);
+    border: 1px solid #9aa29b;
+    background: #fff;
+    font: 600 17px var(--display);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid #c9cec5;
+    background: #fff;
+    font: 600 16px var(--display);
+    cursor: pointer;
+  }
+
+  .chip:has(input:checked) {
+    border-color: var(--ink);
+    background: #f4f8dc;
+  }
+
+  .chip input {
+    accent-color: var(--ink);
+  }
+
+  .segmented {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border: 1px solid var(--ink);
+  }
+
+  .segmented label {
+    padding: 8px;
+    font: 600 16px var(--display);
+    text-align: center;
+    cursor: pointer;
+  }
+
+  .segmented label + label {
+    border-left: 1px solid var(--ink);
+  }
+
+  .segmented label:has(input:checked) {
+    color: var(--paper);
+    background: var(--ink);
+  }
+
+  .segmented label:has(input:focus-visible) {
+    outline: 2px solid var(--acid);
+    outline-offset: -4px;
+  }
+
+  .segmented input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .answer-toggle {
+    margin: 0;
+  }
+
+  .answer-toggle small {
+    display: block;
+  }
+
   .locator {
     display: block;
     width: 160px;
@@ -267,7 +351,6 @@
     display: grid;
     grid-template-columns: 56px 1fr;
     align-items: center;
-    margin-top: 8px;
     font: 600 10px var(--mono);
     letter-spacing: 0.12em;
     text-transform: uppercase;
@@ -279,5 +362,24 @@
 
   .plate > canvas.square {
     width: min(100%, 520px);
+  }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 18px 0;
+    border-top: 1px solid #d5d9d1;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .size {
+    margin: 8px 18px 14px;
+    color: #5d6b60;
+    font-size: 13px;
+    text-align: right;
   }
 </style>
