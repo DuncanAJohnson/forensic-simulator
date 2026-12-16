@@ -4,7 +4,7 @@
   interface Props {
     /** The name beside the logo, e.g. "EVIDENCE ROOM". */
     title?: string;
-    /** The small line under the name. */
+    /** The small line under the name, if any. */
     subtitle?: string;
     /**
      * What the brand does when clicked. A string is a link to that address; a
@@ -21,7 +21,7 @@
 
   let {
     title = "FORENSIC SIMULATOR",
-    subtitle = "FORENSIC SCIENCE FOR THE CLASSROOM",
+    subtitle,
     home = "/",
     homeLabel = "Forensic Simulator home",
     caseNumber,
@@ -35,7 +35,7 @@
       <span class="brand-mark"><Logo size={52} /></span>
       <span>
         <strong>{title}</strong>
-        <small>{subtitle}</small>
+        {#if subtitle}<small>{subtitle}</small>{/if}
       </span>
     </a>
   {:else}
@@ -43,7 +43,7 @@
       <span class="brand-mark"><Logo size={52} /></span>
       <span>
         <strong>{title}</strong>
-        <small>{subtitle}</small>
+        {#if subtitle}<small>{subtitle}</small>{/if}
       </span>
     </button>
   {/if}

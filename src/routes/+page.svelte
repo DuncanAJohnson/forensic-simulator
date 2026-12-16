@@ -54,7 +54,6 @@
 
 <main class="landing">
   <section class="hero">
-    <p class="eyebrow">Free forensic science simulations</p>
     <h1 tabindex="-1">FORENSIC SIMULATOR</h1>
     <p class="lead">
       Hands-on forensic science for the classroom. No sign-ups, no ads, and nothing to install.
@@ -75,7 +74,6 @@
               </div>
             {:else}
               <a class="tool-card" href={tool.href}>
-                <span class="tool-tag ready">OPEN</span>
                 <h3>{tool.name}</h3>
                 <p>{tool.blurb}</p>
                 <span class="tool-open">START <b>→</b></span>
@@ -189,12 +187,6 @@
     border: 1px solid currentColor;
     font: 600 9px var(--mono);
     letter-spacing: 0.16em;
-  }
-
-  .tool-tag.ready {
-    color: var(--forest);
-    background: var(--acid);
-    border-color: var(--acid);
   }
 
   h3 {
