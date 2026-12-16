@@ -1,12 +1,15 @@
 # Forensic Simulator
 
 Free forensic science simulations for high school classrooms, at
-[forensicsimulator.com](https://forensicsimulator.com). The landing page leads
-to each one:
+[forensicsimulator.com](https://forensicsimulator.com). For now the home page
+(`/`) opens the Evidence Room. The fingerprint tools work at their own
+addresses but aren't linked from it yet. A landing page that leads to every
+tool is ready in `src/lib/components/Landing.svelte`: set `SHOW_LANDING_PAGE`
+in `src/lib/site.ts` to `true` to make it the home page.
 
 | Address | Who it's for | What it is |
 | --- | --- | --- |
-| `/evidence-room` | Students | **Evidence Room.** Pick a crime scene, find every piece of evidence in it, and choose how to package each item. The clock then jumps forward 24 and 72 hours so you can see what your choices did to it. At the end you get an integrity report you can print or save as a PDF and hand in. |
+| `/` and `/evidence-room` | Students | **Evidence Room.** Pick a crime scene, find every piece of evidence in it, and choose how to package each item. The clock then jumps forward 24 and 72 hours so you can see what your choices did to it. At the end you get an integrity report you can print or save as a PDF and hand in. |
 | `/fingerprint-lab` | Students | **Fingerprint Lab.** Opens an activity from a teacher's student link: classify prints (marking cores and deltas and counting ridges), name or find minutiae, and compare a crime scene print with one known print or a lineup of suspects, checking answers as you go. |
 | `/fingerprint-generator` | Teachers | **Fingerprint Generator.** Make fingerprint images of any loop, whorl or arch, Classic or Magnified, with answer keys. Build a Fingerprint Lab activity and share it as one student link (the whole activity is packed into the link, see `src/lib/fingerprint-lab/link.ts`), or use one of four ready-made activities (`readyMade.ts`). Any activity downloads as a paper version: a zip of every print with its answer key, plus `answers.txt`. |
 
@@ -69,7 +72,8 @@ exactly: if it fails, a change has altered every print already shared.
 
 ### How the files fit together
 
-- **Pages** — `src/routes/`, one folder per address (`evidence-room/`, `about/`, `privacy/`), with the landing page in `src/routes/+page.svelte`
+- **Pages** — `src/routes/`, one folder per address (`evidence-room/`, `about/`, `privacy/`), with the home page in `src/routes/+page.svelte` (the Evidence Room, or the landing page once `SHOW_LANDING_PAGE` is on)
+- **The Evidence Room page** — `src/lib/evidence-room/EvidenceRoom.svelte`, shown at both `/` and `/evidence-room`
 - **Pieces shared by every page** — `src/lib/components/` (top bar, footer, logo)
 - **Scene content** — `static/scenes/<scene-id>/scene.json`, one file per scene
 - **Scene pictures** — `static/scenes/<scene-id>/background.svg` and `objects/`
